@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Activity, ArrowUpRight, BadgeCheck, BriefcaseBusiness, CircleCheckBig, CircleDollarSign, RefreshCw, TriangleAlert, Users, Wifi } from "lucide-react";
 import { Link } from "react-router-dom";
-import { getSupervisorDashboard, getSupervisorWasherRoster } from "../../../services/supervisor/supervisorService";
+import { getSupervisorDashboard, getSupervisorWasherRoster, getSupervisorEarnings } from "../../../services/supervisor/supervisorService";
 import SupervisorWasherRoster from "../washers/SupervisorWasherRoster";
 import ServiceCompletionFeed from "../../../components/operations/ServiceCompletionFeed";
 
 const emptyStats = { activeJobs: 0, escalations: 0, pendingExtraCharges: 0, completedToday: 0 };
 const emptyRoster = { washers: 0, online: 0, verified: 0, pendingVerification: 0, inactive: 0, acceptedAssignments: 0, activeJobs: 0, totalEarnings: 0, pendingPayout: 0 };
+const emptyEarnings = { summary: { earned: 0, available: 0, paid: 0, held: 0 }, rows: [] };
 
 function money(value) {
   return Number(value || 0).toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
@@ -29,20 +30,23 @@ function Metric({ label, value, note, icon: Icon, tone = "green", loading }) {
 export default function SupervisorDashboard() {
   const [stats, setStats] = useState(emptyStats);
   const [roster, setRoster] = useState({ summary: emptyRoster, washers: [] });
+  const [earnings, setEarnings] = useState(emptyEarnings);
   const [loading, setLoading] = useState(true);
-  const [errors, setErrors] = useState({ dashboard: "", roster: "" });
+  const [errors, setErrors] = useState({ dashboard: "", roster: "", earnings: "" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setErrors({ dashboard: "", roster: "" });
-    Promise.allSettled([getSupervisorDashboard(), getSupervisorWasherRoster()]).then(([dashboardResult, rosterResult]) => {
+    setErrors({ dashboard: "", roster: "", earnings: "" });
+    Promise.allSettled([getSupervisorDashboard(), getSupervisorWasherRoster(), getSupervisorEarnings()]).then(([dashboardResult, rosterResult, earningsResult]) => {
       if (cancelled) return;
       if (dashboardResult.status === "fulfilled") setStats(dashboardResult.value.stats || emptyStats);
       else setErrors(current => ({ ...current, dashboard: dashboardResult.reason?.message || "Supervisor metrics could not be loaded." }));
       if (rosterResult.status === "fulfilled") setRoster({ summary: { ...emptyRoster, ...rosterResult.value.summary }, washers: rosterResult.value.washers || [] });
       else setErrors(current => ({ ...current, roster: rosterResult.reason?.message || "Washer roster could not be loaded." }));
+      if (earningsResult.status === "fulfilled") setEarnings({ ...emptyEarnings, ...earningsResult.value, summary: { ...emptyEarnings.summary, ...earningsResult.value.summary } });
+      else setErrors(current => ({ ...current, earnings: earningsResult.reason?.message || "Supervisor earnings could not be loaded." }));
       setLoading(false);
     });
     return () => { cancelled = true; };
@@ -74,6 +78,14 @@ export default function SupervisorDashboard() {
     </section>
 
     <ServiceCompletionFeed />
+
+    <section aria-label="My supervisor earnings" className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-900/[0.03] sm:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">My account</p><h2 className="mt-1 text-xl font-bold text-slate-950">Supervisor commission</h2><p className="mt-1 text-sm text-slate-500">Confirmed, paid services credit your internal earnings ledger. Admin records bank or UPI transfers separately.</p></div><button type="button" onClick={() => setAttempt(value => value + 1)} className="text-sm font-semibold text-green-700 underline">Refresh</button></div>
+      {errors.earnings && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{errors.earnings}</p>}
+      <div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-green-50 p-4"><p className="text-xs text-slate-500">Total credited</p><p className="mt-1 text-xl font-bold">{money(earnings.summary.earned)}</p></div><div className="rounded-xl bg-amber-50 p-4"><p className="text-xs text-slate-500">Available in earnings ledger</p><p className="mt-1 text-xl font-bold">{money(earnings.summary.available)}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Manual transfers recorded</p><p className="mt-1 text-xl font-bold">{money(earnings.summary.paid)}</p></div></div>
+      {earnings.summary.held > 0 && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{money(earnings.summary.held)} is held pending an eligible supervisor assignment or service review.</p>}
+      {earnings.rows.length > 0 && <div className="mt-5 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{["Booking", "Net service amount", "Commission rate", "Credit", "Status", "Payout reference"].map(label => <th key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{earnings.rows.map(row => <tr key={row.id}><td className="px-3 py-3 font-semibold">{row.booking?.booking_number || row.booking_id.slice(0, 8).toUpperCase()}</td><td className="px-3 py-3">{money(row.gross_amount)}</td><td className="px-3 py-3">{Number(row.commission_percent || 0)}%</td><td className="px-3 py-3 font-bold">{money(row.supervisor_amount)}</td><td className="px-3 py-3 capitalize">{row.payout?.transaction_status || row.payout?.status || row.status}</td><td className="px-3 py-3 text-xs">{row.payout?.transaction_reference || "—"}</td></tr>)}</tbody></table></div>}
+    </section>
 
     <section aria-label="Washer earnings breakdown" className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-900/[0.03] sm:p-6">
       <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Finance overview</p><h2 className="mt-1 text-xl font-bold text-slate-950">Washer earnings breakdown</h2><p className="mt-1 text-sm text-slate-500">Gross service value, platform commission, washer earnings, and payout status across the roster.</p></div>

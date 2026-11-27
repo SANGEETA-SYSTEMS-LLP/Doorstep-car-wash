@@ -1,28 +1,37 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
-import {PGlite} from '@electric-sql/pglite';
-test('supplied baseline and repository migrations apply in order',async()=>{
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {PGlite}=require('@electric-sql/pglite');
+test('current Supabase setup and migrations apply in order',async()=>{
  const db=new PGlite();
  try {
+ console.log("Starting PGlite migration test...");
  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
  create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
  create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}',raw_app_meta_data jsonb default '{}');
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  create publication supabase_realtime;
  `);
- for(const directory of ['baseline','migrations']){
-  const folder=new URL('../../supabase/archive/supabase-before-cleanup-20261015/'+directory+'/',import.meta.url);
+ for(const directory of ['setup','migrations']){
+  const folder=new URL('../../supabase/'+directory+'/',import.meta.url);
   for(const file of (await readdir(folder)).filter(f=>f.endsWith('.sql')).sort()){
    let sql=await readFile(new URL(file,folder),'utf8');
    // PGlite includes gen_random_uuid but not the Supabase pgcrypto extension.
    if(file==='001_extensions.sql') sql=sql.replace(/CREATE EXTENSION IF NOT EXISTS "pgcrypto";/i,'');
-   try{await db.exec(sql);}catch(error){throw new Error(directory+'/'+file+': '+error.message,{cause:error});}
+   try{await db.exec(sql);}catch(error){
+    console.error("\nFAILED MIGRATION:",directory+'/'+file);
+    console.error("ERROR MESSAGE:",error.message);
+    console.error("ERROR DETAIL:",error);
+    console.error("ERROR CAUSE:",error.cause);
+    throw error;
+   }
   }
  }
- await db.exec(await readFile(new URL('../../supabase/archive/supabase-before-cleanup-20261015/verification/verify_installation.sql',import.meta.url),'utf8'));
- await db.exec(await readFile(new URL('../../supabase/archive/supabase-before-cleanup-20261015/verification/verify_application_contract.sql',import.meta.url),'utf8'));
- const contract=JSON.parse(await readFile(new URL('../../supabase/archive/supabase-before-cleanup-20261015/verification/application_contract.json',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../../supabase/verification/verify_installation.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../../supabase/verification/verify_application_contract.sql',import.meta.url),'utf8'));
+ const contract=JSON.parse(await readFile(new URL('../../supabase/verification/application_contract.json',import.meta.url),'utf8'));
  const columns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='public'")).rows;
  for(const [table,fields] of Object.entries(contract.tables)){
   assert.ok(columns.some(row=>row.table_name===table),'Missing table '+table);

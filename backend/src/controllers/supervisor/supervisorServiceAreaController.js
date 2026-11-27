@@ -1,5 +1,5 @@
 import { supabaseAdmin as db } from "../../config/supabase.js";
-import { SUPERVISOR_SERVICE_RADIUS_KM } from "../../services/supervisor/supervisorServiceArea.js";
+import { SUPERVISOR_SERVICE_RADIUS_KM, postalCodeFromAddress } from "../../services/supervisor/supervisorServiceArea.js";
 
 const validPoint = (latitude, longitude) => typeof latitude === "number" && Number.isFinite(latitude)
   && latitude >= -90 && latitude <= 90
@@ -32,6 +32,7 @@ export async function saveSupervisorServiceArea(req, res, next) {
       || !validPoint(latitude, longitude)) {
       return res.status(400).json({ message: "Choose a map location and enter a complete address (10–500 characters)." });
     }
+    if (!postalCodeFromAddress(address)) return res.status(400).json({ message: "Include the six-digit PIN code in your saved supervisor service address." });
     const { data, error } = await db.from("supervisor_service_areas").upsert({
       supervisor_id: req.user.id,
       address: address.trim(),

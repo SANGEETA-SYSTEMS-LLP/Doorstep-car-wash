@@ -66,7 +66,7 @@ function ResourceTable({ base, resource }) {
       {error && <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-red-700">{error}</p>}
       {actionError && <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-red-700">{actionError}</p>}
       {loading && <p role="status" className="mt-5">Loading records...</p>}
-      {resource === "packages" && base === "admin" && <p className="mt-4 rounded-xl border border-green-100 bg-green-50 p-4 text-sm text-green-900">Create one package per vehicle category and plan. Use names such as “Basic Monthly Plan - Hatchback” for monthly plans. Customer pricing reads directly from these records.</p>}
+      {resource === "packages" && base === "admin" && <p className="mt-4 rounded-xl border border-green-100 bg-green-50 p-4 text-sm text-green-900">Create one package per vehicle category and plan. Set the Washer and Supervisor commission percentages here; their combined share cannot exceed 100% of the net service amount. Commission rates are saved with each new booking, and the platform keeps the remainder after platform fee and tax.</p>}
       {editor && <ResourceEditor resource={resource} fields={data.fields} row={editor.row} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); refresh(); }} />}
       <input aria-label="Filter current page" value={search} onChange={event => setSearch(event.target.value)} placeholder="Filter this page..." className="my-5 w-full max-w-md rounded-xl border border-slate-300 bg-white p-3" />
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">

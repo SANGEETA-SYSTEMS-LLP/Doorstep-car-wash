@@ -1,6 +1,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { captureConsole } from "./helpers/captureConsole.js";
 
 const bookingId = "123e4567-e89b-42d3-a456-426614174000";
 const orderId = "order_abcdef123456";
@@ -10,6 +11,7 @@ let calls;
 let orders;
 let earnings;
 let captured;
+let razorpayOrder;
 
 const db = {
   from(table) {
@@ -50,7 +52,11 @@ const db = {
 mock.module("../src/config/supabase.js", { namedExports: { supabaseAdmin: db } });
 const razorpay = {
   payments: { fetch: async () => captured },
-  orders: { create: async () => { orders++; return { id: orderId, amount: 50000, currency: "INR" }; } },
+  orders: {
+    create: async () => { orders++; return { id: orderId, amount: 50000, currency: "INR" }; },
+    fetch: async () => razorpayOrder,
+    fetchPayments: async () => ({ count: 1, items: [captured] }),
+  },
 };
 mock.module("../src/config/razorpay.js", { namedExports: { getRazorpay: () => razorpay } });
 mock.module("../src/services/booking/bookingAssignmentService.js", {
@@ -76,7 +82,15 @@ function reset() {
     bookings: { data: { id: bookingId, customer_id: "customer-record", status: "pending", payment_method: "upi", total_amount: 500, booking_number: "CW-TEST", assigned_washer_id: null } },
     payments: { data: null },
   };
-  captured = { id: paymentId, order_id: orderId, amount: 50000, currency: "INR", status: "captured", method: "card" };
+  captured = { id: paymentId, order_id: orderId, amount: 50000, currency: "INR", status: "captured", captured: true, method: "card" };
+  razorpayOrder = {
+    id: orderId,
+    amount: 50000,
+    amount_paid: 50000,
+    amount_due: 0,
+    currency: "INR",
+    status: "paid",
+  };
 }
 
 async function run(handler, extra = {}) {
@@ -113,16 +127,17 @@ test("a valid signature still requires a captured matching currency, amount, pay
     reset();
     fixtures.payments = { data: { id: "payment-row", amount: 500, customer_id: "customer-record", provider_order_id: orderId, booking_id: bookingId } };
     captured = { ...captured, ...patch };
-    const result = await run(verifyPayment, { body: { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature() } });
+    const { result, entries } = await captureConsole(() => run(verifyPayment, { body: { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature() } }));
     assert.equal(result.status, 400);
     assert.equal(calls.some(call => call.rpc === "complete_booking_payment"), false);
+    assert.ok(entries.some(entry => entry.level === "error" && entry.args[0] === "Payment verification failed"));
   }
 });
 
 test("captured checkout uses the atomic completion RPC and preserves its booking status", async () => {
   reset();
   fixtures.payments = { data: { id: "payment-row", amount: 500, customer_id: "customer-record", provider_order_id: orderId, booking_id: bookingId } };
-  const result = await run(verifyPayment, { body: { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature() } });
+  const { result } = await captureConsole(() => run(verifyPayment, { body: { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature() } }));
   assert.equal(result.status, 200);
   assert.equal(result.result.status, "payment_completed");
   assert.equal(result.result.paymentStatus, "paid");

@@ -10205,3 +10205,901 @@ create table if not exists public.invoice_seller_settings (
 alter table public.invoice_seller_settings enable row level security;
 revoke all on public.invoice_seller_settings from public, anon, authenticated;
 grant all on public.invoice_seller_settings to service_role;
+
+
+
+-- ===== migrations/20261114100000_require_matching_service_postal_codes.sql =====
+
+BEGIN;
+
+-- Booking coverage is based on the six-digit PIN shared by the customer,
+-- linked washer, and the active supervisor responsible for that washer.
+-- Keep the washer's fresh location check and schedule conflict checks intact,
+-- but do not reject an otherwise covered booking due to GPS/radius distance.
+CREATE OR REPLACE FUNCTION public.booking_washer_is_eligible(p_booking_id uuid, p_washer_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  b record;
+  w record;
+  loc record;
+  pkg record;
+  booking_pin text;
+  washer_pin text;
+  supervisor_pin text;
+  conflict boolean;
+BEGIN
+  SELECT id, status, assigned_washer_id, package_id, scheduled_date, scheduled_start_time,
+         latitude, longitude, service_address
+    INTO b FROM public.bookings WHERE id = p_booking_id;
+  IF NOT FOUND OR b.assigned_washer_id IS NOT NULL OR b.status::text NOT IN
+     ('pending', 'confirmed', 'finding_washer', 'support_escalated', 'payment_completed')
+     OR b.scheduled_date IS NULL OR b.scheduled_start_time IS NULL
+     OR b.latitude IS NULL OR b.longitude IS NULL THEN
+    RETURN false;
+  END IF;
+
+  booking_pin := substring(coalesce(b.service_address, '') from '([0-9]{6})');
+
+  SELECT id, status, is_active, is_verified, current_address, supervisor_id, service_radius_km
+    INTO w FROM public.washers WHERE id = p_washer_id;
+  IF NOT FOUND OR w.is_active IS DISTINCT FROM true OR w.is_verified IS DISTINCT FROM true
+     OR w.status::text <> 'available' OR w.supervisor_id IS NULL THEN
+    RETURN false;
+  END IF;
+  washer_pin := substring(coalesce(w.current_address, '') from '([0-9]{6})');
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles p
+     WHERE p.id = w.supervisor_id AND p.role::text = 'supervisor' AND p.is_active IS TRUE
+  ) THEN
+    RETURN false;
+  END IF;
+
+  SELECT substring(coalesce(a.address, '') from '([0-9]{6})')
+    INTO supervisor_pin
+    FROM public.supervisor_service_areas a
+   WHERE a.supervisor_id = w.supervisor_id;
+
+  IF booking_pin IS NULL OR washer_pin IS NULL OR supervisor_pin IS NULL
+     OR booking_pin <> washer_pin OR booking_pin <> supervisor_pin THEN
+    RETURN false;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.washer_payout_accounts p
+     WHERE p.washer_id = p_washer_id AND p.account_label IS NOT NULL
+       AND (p.destination_encrypted IS NOT NULL OR p.fund_account_id IS NOT NULL)
+  ) THEN
+    RETURN false;
+  END IF;
+
+  SELECT latitude, longitude, service_latitude, service_longitude, updated_at
+    INTO loc FROM public.washer_locations WHERE washer_id = p_washer_id;
+  IF NOT FOUND OR loc.updated_at IS NULL OR loc.latitude IS NULL OR loc.longitude IS NULL
+     OR loc.latitude NOT BETWEEN -90 AND 90 OR loc.longitude NOT BETWEEN -180 AND 180
+     OR loc.updated_at < now() - interval '15 minutes' THEN
+    RETURN false;
+  END IF;
+
+  -- PIN equality defines service eligibility; keep a haversine sanity check
+  -- for malformed/missing saved map coordinates without applying a distance cap.
+  IF coalesce(loc.service_latitude, loc.latitude) NOT BETWEEN -90 AND 90
+     OR coalesce(loc.service_longitude, loc.longitude) NOT BETWEEN -180 AND 180 THEN
+    RETURN false;
+  END IF;
+
+  SELECT duration_minutes INTO pkg FROM public.service_packages WHERE id = b.package_id;
+
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.bookings x
+      LEFT JOIN public.service_packages xp ON xp.id = x.package_id
+     WHERE x.assigned_washer_id = p_washer_id AND x.id <> p_booking_id
+       AND (
+         x.status::text IN ('washer_assigned', 'washer_on_the_way', 'washer_arrived', 'otp_verified', 'service_started')
+         OR (x.status::text = 'service_completed' AND x.service_validated_at IS NULL)
+         OR (x.status::text = 'payment_completed' AND x.service_validated_at IS NULL
+             AND EXISTS (SELECT 1 FROM public.booking_assignments a WHERE a.booking_id = x.id AND a.status = 'accepted'))
+       )
+       AND (b.scheduled_date + b.scheduled_start_time) <
+           (x.scheduled_date + x.scheduled_start_time + make_interval(mins => coalesce(xp.duration_minutes, 60) + 30))
+       AND (x.scheduled_date + x.scheduled_start_time) <
+           (b.scheduled_date + b.scheduled_start_time + make_interval(mins => coalesce(pkg.duration_minutes, 60) + 30))
+  ) INTO conflict;
+  RETURN NOT conflict;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.booking_washer_is_eligible(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.booking_washer_is_eligible(uuid, uuid) TO service_role;
+
+COMMIT;
+NOTIFY pgrst, 'reload schema';
+
+
+
+-- ===== migrations/20261120100000_automated_dual_confirmation_earnings_and_disputes.sql =====
+
+BEGIN;
+
+-- Earnings are credited only after the washer submits completion, the service
+-- is validated, the customer confirms, and a captured payment exists. The
+-- existing earnings tables remain the immutable per-service credit ledger;
+-- RazorpayX bank payouts remain a separate provider-confirmed operation.
+ALTER TABLE public.service_packages
+  ADD COLUMN IF NOT EXISTS supervisor_commission_percent numeric(5,2) NOT NULL DEFAULT 0
+    CHECK (supervisor_commission_percent BETWEEN 0 AND 100);
+
+ALTER TABLE public.service_packages
+  DROP CONSTRAINT IF EXISTS service_packages_partner_commissions_check;
+UPDATE public.service_packages
+   SET supervisor_commission_percent = 100 - coalesce(washer_commission_percent, 0)
+ WHERE coalesce(washer_commission_percent, 0) > 100 - supervisor_commission_percent;
+ALTER TABLE public.service_packages
+  ADD CONSTRAINT service_packages_partner_commissions_check
+  CHECK (coalesce(washer_commission_percent, 0) + supervisor_commission_percent <= 100);
+
+-- A missing/inactive supervisor must not erase their calculated share. Keep a
+-- held ledger row that can be released once the assignment is corrected.
+ALTER TABLE public.supervisor_earnings
+  ALTER COLUMN supervisor_id DROP NOT NULL;
+ALTER TABLE public.supervisor_earnings
+  DROP CONSTRAINT IF EXISTS supervisor_earnings_status_check;
+ALTER TABLE public.supervisor_earnings
+  ADD CONSTRAINT supervisor_earnings_status_check
+  CHECK (status IN ('pending','settled','held'));
+
+ALTER TABLE public.bookings
+  ADD COLUMN IF NOT EXISTS customer_rejected_at timestamptz;
+ALTER TABLE public.bookings
+  ADD COLUMN IF NOT EXISTS payment_hold_at timestamptz,
+  ADD COLUMN IF NOT EXISTS payment_hold_reason text,
+  ADD COLUMN IF NOT EXISTS payment_hold_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL;
+ALTER TABLE public.bookings
+  ADD COLUMN IF NOT EXISTS washer_commission_percent_snapshot numeric(5,2),
+  ADD COLUMN IF NOT EXISTS supervisor_commission_percent_snapshot numeric(5,2);
+
+ALTER TABLE public.bookings
+  DROP CONSTRAINT IF EXISTS bookings_partner_commission_snapshot_check;
+ALTER TABLE public.bookings
+  ADD CONSTRAINT bookings_partner_commission_snapshot_check
+  CHECK (
+    (washer_commission_percent_snapshot IS NULL OR washer_commission_percent_snapshot BETWEEN 0 AND 100)
+    AND (supervisor_commission_percent_snapshot IS NULL OR supervisor_commission_percent_snapshot BETWEEN 0 AND 100)
+    AND (washer_commission_percent_snapshot IS NULL OR supervisor_commission_percent_snapshot IS NULL
+      OR washer_commission_percent_snapshot + supervisor_commission_percent_snapshot <= 100)
+  );
+
+ALTER TABLE public.washer_earnings
+  ADD COLUMN IF NOT EXISTS supervisor_amount numeric(12,2) NOT NULL DEFAULT 0
+    CHECK (supervisor_amount >= 0);
+ALTER TABLE public.washer_earnings
+  DROP CONSTRAINT IF EXISTS washer_earnings_partner_distribution_check;
+UPDATE public.washer_earnings washer
+   SET supervisor_amount = supervisor.supervisor_amount
+  FROM public.supervisor_earnings supervisor
+ WHERE supervisor.booking_id = washer.booking_id
+   AND washer.supervisor_amount = 0;
+
+-- Do not impose new split arithmetic on historical earnings: older rows used
+-- different gross/platform semantics and are immutable ledger history. Enforce
+-- the available funds boundary for rows created by this workflow only.
+CREATE OR REPLACE FUNCTION public.validate_new_partner_earning_distribution()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $function$
+BEGIN
+  IF NEW.washer_amount + NEW.supervisor_amount + NEW.platform_commission > NEW.gross_amount + 0.02 THEN
+    RAISE EXCEPTION 'Partner earning distribution exceeds the collected service amount.' USING errcode = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS washer_earnings_validate_new_partner_distribution ON public.washer_earnings;
+CREATE TRIGGER washer_earnings_validate_new_partner_distribution
+BEFORE INSERT OR UPDATE OF gross_amount, washer_amount, supervisor_amount, platform_commission
+ON public.washer_earnings
+FOR EACH ROW WHEN (NEW.supervisor_amount > 0)
+EXECUTE FUNCTION public.validate_new_partner_earning_distribution();
+
+CREATE TABLE IF NOT EXISTS public.booking_service_disputes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_id uuid NOT NULL REFERENCES public.bookings(id) ON DELETE RESTRICT,
+  customer_id uuid NOT NULL REFERENCES public.customers(id) ON DELETE RESTRICT,
+  reason text NOT NULL CHECK (char_length(reason) BETWEEN 5 AND 1000),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+  resolution_note text,
+  resolved_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  resolved_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS booking_service_disputes_one_open_per_booking
+  ON public.booking_service_disputes (booking_id) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS booking_service_disputes_status_created_idx
+  ON public.booking_service_disputes (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.booking_payment_hold_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_id uuid NOT NULL REFERENCES public.bookings(id) ON DELETE RESTRICT,
+  actor_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  action text NOT NULL CHECK (action IN ('held','released')),
+  reason text NOT NULL CHECK (char_length(reason) BETWEEN 3 AND 1000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS booking_payment_hold_events_booking_created_idx
+  ON public.booking_payment_hold_events (booking_id, created_at DESC);
+ALTER TABLE public.booking_payment_hold_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.booking_payment_hold_events FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.booking_payment_hold_events TO service_role;
+
+CREATE OR REPLACE FUNCTION public.set_booking_payment_hold(
+  p_booking_id uuid, p_actor_id uuid, p_action text, p_reason text
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE b public.bookings%rowtype; v_action text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_actor_id
+    AND role = 'super_admin' AND is_active = true) THEN
+    RAISE EXCEPTION 'Primary Admin access is required to place or release payment holds.' USING errcode = '42501';
+  END IF;
+  IF p_action NOT IN ('hold','release') THEN RAISE EXCEPTION 'Choose hold or release.' USING errcode = '22023'; END IF;
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) NOT BETWEEN 3 AND 1000 THEN
+    RAISE EXCEPTION 'Add a payment hold reason or release note (3 to 1000 characters).' USING errcode = '22023';
+  END IF;
+  SELECT * INTO b FROM public.bookings WHERE id = p_booking_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Booking not found.' USING errcode = 'P0002'; END IF;
+  IF b.status::text IN ('cancelled','refunded') THEN RAISE EXCEPTION 'Cancelled or refunded bookings cannot be put on hold.' USING errcode = '55000'; END IF;
+  IF b.status::text = 'disputed' AND p_action = 'release' THEN
+    RAISE EXCEPTION 'Resolve the open service dispute before releasing its payment hold.' USING errcode = '55000';
+  END IF;
+  IF p_action = 'hold' THEN
+    IF b.payment_hold_at IS NOT NULL THEN RAISE EXCEPTION 'This booking already has a payment hold.' USING errcode = '55000'; END IF;
+    IF EXISTS (SELECT 1 FROM public.washer_earnings earning
+      LEFT JOIN public.finance_payout_items item ON item.earning_id = earning.id
+      LEFT JOIN public.finance_operations operation ON operation.id = item.operation_id
+      WHERE earning.booking_id = b.id AND earning.status = 'pending' AND operation.status IN ('reserved','pending','queued','processing')) THEN
+      RAISE EXCEPTION 'A washer bank payout is already processing. Reconcile it before placing a hold.' USING errcode = '55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.supervisor_earnings earning
+      WHERE earning.booking_id = b.id AND earning.payout_operation_id IS NOT NULL) THEN
+      RAISE EXCEPTION 'A supervisor bank payout is already processing. Reconcile it before placing a hold.' USING errcode = '55000';
+    END IF;
+    UPDATE public.bookings SET payment_hold_at = now(), payment_hold_reason = btrim(p_reason),
+      payment_hold_by = p_actor_id, updated_at = now() WHERE id = b.id RETURNING * INTO b;
+    UPDATE public.washer_earnings SET status = 'held' WHERE booking_id = b.id AND status = 'pending';
+    UPDATE public.supervisor_earnings SET status = 'held' WHERE booking_id = b.id AND status = 'pending' AND payout_operation_id IS NULL;
+    v_action := 'held';
+  ELSE
+    IF b.payment_hold_at IS NULL THEN RAISE EXCEPTION 'This booking has no Admin payment hold.' USING errcode = '55000'; END IF;
+    UPDATE public.bookings SET payment_hold_at = NULL, payment_hold_reason = NULL,
+      payment_hold_by = NULL, updated_at = now() WHERE id = b.id RETURNING * INTO b;
+    v_action := 'released';
+  END IF;
+  INSERT INTO public.booking_payment_hold_events(booking_id,actor_id,action,reason)
+  VALUES (b.id,p_actor_id,v_action,btrim(p_reason));
+  INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+  SELECT profile.id, CASE WHEN v_action = 'held' THEN 'Admin placed a payment hold' ELSE 'Admin released a payment hold' END,
+    CASE WHEN v_action = 'held' THEN 'Earnings and payouts for booking ' || b.booking_number || ' are on hold: ' || btrim(p_reason)
+      ELSE 'Admin released the payment hold for booking ' || b.booking_number || '. Eligibility will be checked again.' END,
+    'payment_hold_' || v_action, b.id
+  FROM public.profiles profile WHERE profile.role IN ('super_admin','sub_admin') AND profile.is_active = true;
+  RETURN jsonb_build_object('booking',to_jsonb(b),'action',v_action);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.set_booking_payment_hold(uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_booking_payment_hold(uuid,uuid,text,text) TO service_role;
+
+CREATE TABLE IF NOT EXISTS public.booking_finance_eligibility_events (
+  booking_id uuid PRIMARY KEY REFERENCES public.bookings(id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.booking_finance_eligibility_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.booking_finance_eligibility_events FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.booking_finance_eligibility_events TO service_role;
+
+CREATE OR REPLACE FUNCTION public.notify_service_finance_eligibility()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE v_new_event uuid;
+BEGIN
+  IF NEW.status::text <> 'payment_completed' OR NEW.customer_confirmed_at IS NULL
+     OR NEW.service_validated_at IS NULL
+     OR NOT EXISTS (SELECT 1 FROM public.payments payment WHERE payment.booking_id = NEW.id
+       AND payment.status = 'paid' AND payment.amount >= NEW.total_amount) THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO public.booking_finance_eligibility_events (booking_id) VALUES (NEW.id)
+    ON CONFLICT (booking_id) DO NOTHING RETURNING booking_id INTO v_new_event;
+  IF v_new_event IS NULL THEN RETURN NEW; END IF;
+
+  INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+  SELECT profile.id, 'Service completion verified · finance eligible',
+    'Both service confirmations and captured payment are verified. Review the earning breakdown and payout status in Admin → Accounts and finance.',
+    'service_finance_eligible', NEW.id
+  FROM public.profiles profile WHERE profile.role IN ('super_admin','sub_admin') AND profile.is_active = true;
+
+  INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+  SELECT washer.user_id, 'Service completion confirmed',
+    'The customer confirmed the service and payment is collected. Your internal earnings credit is being recorded in My earnings.',
+    'service_finance_eligible', NEW.id
+  FROM public.washers washer WHERE washer.id = NEW.assigned_washer_id;
+
+  INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+  SELECT washer.supervisor_id, 'Supervisor commission eligible',
+    'The completed, paid service is eligible for your supervisor earnings ledger.',
+    'service_finance_eligible', NEW.id
+  FROM public.washers washer
+  JOIN public.profiles supervisor ON supervisor.id = washer.supervisor_id
+    AND supervisor.role = 'supervisor' AND supervisor.is_active = true
+  WHERE washer.id = NEW.assigned_washer_id
+    AND coalesce(NEW.supervisor_commission_percent_snapshot, 0) > 0;
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS bookings_notify_service_finance_eligibility ON public.bookings;
+CREATE TRIGGER bookings_notify_service_finance_eligibility
+AFTER UPDATE OF status, customer_confirmed_at, service_validated_at ON public.bookings
+FOR EACH ROW EXECUTE FUNCTION public.notify_service_finance_eligibility();
+
+CREATE OR REPLACE FUNCTION public.release_held_supervisor_earnings(p_supervisor_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+BEGIN
+  IF p_supervisor_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.profiles WHERE id = p_supervisor_id AND role = 'supervisor' AND is_active = true
+  ) THEN RETURN; END IF;
+  UPDATE public.supervisor_earnings earning
+     SET supervisor_id = p_supervisor_id, status = 'pending'
+    FROM public.bookings booking
+    JOIN public.washers washer ON washer.id = booking.assigned_washer_id
+   WHERE earning.booking_id = booking.id
+     AND washer.supervisor_id = p_supervisor_id
+     AND earning.supervisor_id IS NULL AND earning.status = 'held'
+     AND booking.customer_confirmed_at IS NOT NULL
+     AND booking.status::text IN ('customer_confirmed','payment_completed','closed')
+     AND EXISTS (SELECT 1 FROM public.payments payment WHERE payment.booking_id = booking.id
+       AND payment.status = 'paid' AND payment.amount >= booking.total_amount);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.release_held_supervisor_earnings_after_link()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+BEGIN
+  IF NEW.supervisor_id IS DISTINCT FROM OLD.supervisor_id AND NEW.supervisor_id IS NOT NULL THEN
+    PERFORM public.release_held_supervisor_earnings(NEW.supervisor_id);
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS washers_release_held_supervisor_earnings ON public.washers;
+CREATE TRIGGER washers_release_held_supervisor_earnings
+AFTER UPDATE OF supervisor_id ON public.washers
+FOR EACH ROW EXECUTE FUNCTION public.release_held_supervisor_earnings_after_link();
+
+CREATE OR REPLACE FUNCTION public.release_held_supervisor_earnings_after_profile()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+BEGIN
+  IF NEW.role = 'supervisor' AND NEW.is_active = true
+     AND (OLD.is_active IS DISTINCT FROM NEW.is_active OR OLD.role IS DISTINCT FROM NEW.role) THEN
+    PERFORM public.release_held_supervisor_earnings(NEW.id);
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS profiles_release_held_supervisor_earnings ON public.profiles;
+CREATE TRIGGER profiles_release_held_supervisor_earnings
+AFTER UPDATE OF role, is_active ON public.profiles
+FOR EACH ROW EXECUTE FUNCTION public.release_held_supervisor_earnings_after_profile();
+
+REVOKE ALL ON FUNCTION public.release_held_supervisor_earnings(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Existing pending credits without the customer's confirmation are quarantined
+-- unless they have already been reserved for a provider payout.
+UPDATE public.washer_earnings earning SET status = 'held'
+  FROM public.bookings booking
+ WHERE booking.id = earning.booking_id AND earning.status = 'pending'
+   AND (booking.customer_confirmed_at IS NULL OR booking.status::text = 'disputed')
+   AND NOT EXISTS (SELECT 1 FROM public.finance_payout_items item WHERE item.earning_id = earning.id);
+UPDATE public.supervisor_earnings earning SET status = 'held'
+  FROM public.bookings booking
+ WHERE booking.id = earning.booking_id AND earning.status = 'pending'
+   AND earning.payout_operation_id IS NULL
+   AND (booking.customer_confirmed_at IS NULL OR booking.status::text = 'disputed');
+
+ALTER TABLE public.booking_service_disputes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.booking_service_disputes FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.booking_service_disputes TO service_role;
+
+CREATE OR REPLACE FUNCTION public.reject_customer_service(
+  p_booking_id uuid, p_user_id uuid, p_reason text
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE
+  b public.bookings%rowtype;
+  v_dispute public.booking_service_disputes%rowtype;
+  v_customer_id uuid;
+  v_washer_user_id uuid;
+  v_supervisor_id uuid;
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) NOT BETWEEN 5 AND 1000 THEN
+    RAISE EXCEPTION 'Tell us what went wrong (5 to 1000 characters).' USING errcode = '22023';
+  END IF;
+  SELECT id INTO v_customer_id FROM public.customers WHERE user_id = p_user_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Booking not found.' USING errcode = 'P0002'; END IF;
+  SELECT * INTO b FROM public.bookings
+   WHERE id = p_booking_id AND customer_id = v_customer_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Booking not found.' USING errcode = 'P0002'; END IF;
+  IF b.status::text = 'disputed' THEN
+    SELECT * INTO v_dispute FROM public.booking_service_disputes
+     WHERE booking_id = b.id AND status = 'open';
+    IF FOUND THEN RETURN jsonb_build_object('booking', to_jsonb(b), 'dispute', to_jsonb(v_dispute)); END IF;
+  END IF;
+  IF b.status::text <> 'service_completed' OR b.service_validated_at IS NULL THEN
+    RAISE EXCEPTION 'Only a validated service awaiting customer confirmation can be disputed.' USING errcode = '55000';
+  END IF;
+
+  INSERT INTO public.booking_service_disputes (booking_id, customer_id, reason)
+  VALUES (b.id, v_customer_id, btrim(p_reason)) RETURNING * INTO v_dispute;
+  UPDATE public.bookings SET status = 'disputed', customer_rejected_at = now(), updated_at = now()
+   WHERE id = b.id RETURNING * INTO b;
+
+  SELECT user_id, supervisor_id INTO v_washer_user_id, v_supervisor_id
+    FROM public.washers WHERE id = b.assigned_washer_id;
+  IF v_washer_user_id IS NOT NULL THEN
+    INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+    VALUES (v_washer_user_id, 'Customer reported a service issue',
+      'A customer has disputed the completed service. Payment credits are on hold while Admin reviews the report.',
+      'service_dispute', b.id);
+  END IF;
+  IF v_supervisor_id IS NOT NULL THEN
+    INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+    VALUES (v_supervisor_id, 'Service dispute needs review',
+      'A customer has disputed a completed service assigned to your washer. Payment credits are on hold.',
+      'service_dispute', b.id);
+  END IF;
+  INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+  SELECT id, 'Customer service dispute needs review',
+    'A completed service has been disputed. Review the reason and service history in Admin → Service completions.',
+    'service_dispute', b.id
+  FROM public.profiles WHERE role IN ('super_admin','sub_admin') AND is_active = true;
+  RETURN jsonb_build_object('booking', to_jsonb(b), 'dispute', to_jsonb(v_dispute));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.resolve_booking_service_dispute(
+  p_dispute_id uuid, p_actor_id uuid, p_resolution_note text, p_action text
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE
+  d public.booking_service_disputes%rowtype;
+  b public.bookings%rowtype;
+BEGIN
+  IF p_resolution_note IS NULL OR char_length(btrim(p_resolution_note)) NOT BETWEEN 3 AND 1000 THEN
+    RAISE EXCEPTION 'Add an Admin resolution note (3 to 1000 characters).' USING errcode = '22023';
+  END IF;
+  IF p_action IS NULL OR p_action NOT IN ('release_for_confirmation','cancel_for_refund') THEN
+    RAISE EXCEPTION 'Choose a valid dispute resolution.' USING errcode = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_actor_id
+    AND role = 'super_admin' AND is_active = true) THEN
+    RAISE EXCEPTION 'Primary Admin access is required to resolve a payment hold.' USING errcode = '42501';
+  END IF;
+  SELECT * INTO d FROM public.booking_service_disputes WHERE id = p_dispute_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Service dispute not found.' USING errcode = 'P0002'; END IF;
+  SELECT * INTO b FROM public.bookings WHERE id = d.booking_id FOR UPDATE;
+  IF d.status <> 'open' OR b.status::text <> 'disputed' THEN
+    RAISE EXCEPTION 'This service dispute is no longer open.' USING errcode = '55000';
+  END IF;
+  UPDATE public.booking_service_disputes SET status = 'resolved', resolution_note = btrim(p_resolution_note),
+    resolved_by = p_actor_id, resolved_at = now() WHERE id = d.id RETURNING * INTO d;
+  UPDATE public.bookings SET
+    status = CASE WHEN p_action = 'cancel_for_refund' THEN 'cancelled' ELSE 'service_completed' END,
+    cancellation_reason = CASE WHEN p_action = 'cancel_for_refund' THEN 'Service dispute reviewed by Admin: ' || btrim(p_resolution_note) ELSE cancellation_reason END,
+    updated_at = now()
+   WHERE id = b.id RETURNING * INTO b;
+
+  INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+  SELECT user_id, 'Service dispute reviewed',
+    CASE WHEN p_action = 'cancel_for_refund'
+      THEN 'Admin cancelled this booking after reviewing the service report. A refund can now be processed against the captured payment.'
+      ELSE 'Admin reviewed the service report. Please review the service and confirm completion if it is resolved.' END,
+    'service_dispute_resolved', b.id
+  FROM public.customers WHERE id = d.customer_id;
+  INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+  SELECT user_id, 'Service dispute reviewed',
+    'Admin reviewed the customer report. Earnings remain blocked until the customer confirms completion.',
+    'service_dispute_resolved', b.id
+  FROM public.washers WHERE id = b.assigned_washer_id;
+  RETURN jsonb_build_object('booking', to_jsonb(b), 'dispute', to_jsonb(d));
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.reject_customer_service(uuid,uuid,text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.resolve_booking_service_dispute(uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_customer_service(uuid,uuid,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.resolve_booking_service_dispute(uuid,uuid,text,text) TO service_role;
+REVOKE ALL ON FUNCTION public.set_booking_payment_hold(uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_booking_payment_hold(uuid,uuid,text,text) TO service_role;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+
+
+
+-- ===== migrations/20261121120000_enable_booking_cancellations_rls.sql =====
+
+-- Cancellation/refund rows are only accessed by trusted backend functions and
+-- service-role controllers. Keep browser roles denied and enable RLS as an
+-- additional guard if table grants change later.
+BEGIN;
+
+ALTER TABLE public.booking_cancellations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.booking_cancellations FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.booking_cancellations TO service_role;
+
+COMMIT;
+
+
+
+-- ===== migrations/20261127120000_manual_partner_payout_ledger.sql =====
+
+BEGIN;
+
+-- Manual payouts are distinct from customer Razorpay payments. Amounts are
+-- copied from the verified per-booking earnings ledgers by the database.
+CREATE TABLE IF NOT EXISTS public.partner_payouts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_id uuid NOT NULL REFERENCES public.bookings(id) ON DELETE RESTRICT,
+  earning_id uuid NOT NULL UNIQUE,
+  recipient_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  recipient_type text NOT NULL CHECK (recipient_type IN ('washer','supervisor')),
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','failed','cancelled')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  paid_at timestamptz,
+  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  CHECK ((status = 'paid') = (paid_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS partner_payouts_status_created_idx ON public.partner_payouts(status,created_at DESC);
+CREATE INDEX IF NOT EXISTS partner_payouts_booking_idx ON public.partner_payouts(booking_id);
+CREATE INDEX IF NOT EXISTS partner_payouts_recipient_idx ON public.partner_payouts(recipient_type,recipient_id,status,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.partner_payout_approvals (
+  booking_id uuid PRIMARY KEY REFERENCES public.bookings(id) ON DELETE RESTRICT,
+  approved_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  approved_at timestamptz NOT NULL DEFAULT now(),
+  notes text CHECK (notes IS NULL OR char_length(notes)<=1000)
+);
+CREATE INDEX IF NOT EXISTS partner_payout_approvals_approved_idx ON public.partner_payout_approvals(approved_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.payout_transactions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  payout_id uuid NOT NULL REFERENCES public.partner_payouts(id) ON DELETE RESTRICT,
+  payment_method text NOT NULL CHECK (payment_method IN ('upi','bank_transfer')),
+  transaction_reference text CHECK (transaction_reference IS NULL OR char_length(btrim(transaction_reference)) BETWEEN 3 AND 120),
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  payment_date timestamptz NOT NULL,
+  status text NOT NULL CHECK (status IN ('successful','failed')),
+  notes text CHECK (notes IS NULL OR char_length(notes) <= 1000),
+  proof_path text,
+  recorded_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS payout_transactions_success_reference_uidx
+  ON public.payout_transactions(lower(transaction_reference)) WHERE status = 'successful';
+CREATE INDEX IF NOT EXISTS payout_transactions_payout_created_idx ON public.payout_transactions(payout_id,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.payout_audit_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  payout_id uuid NOT NULL REFERENCES public.partner_payouts(id) ON DELETE RESTRICT,
+  admin_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  action text NOT NULL,
+  old_status text,
+  new_status text,
+  remarks text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS payout_audit_logs_payout_created_idx ON public.payout_audit_logs(payout_id,created_at DESC);
+
+-- Keep the existing optional customer fallback refund destination table in
+-- this final migration too, so older projects missing its earlier migration
+-- can still install the complete current schema safely.
+CREATE TABLE IF NOT EXISTS public.customer_refund_accounts (
+  customer_id uuid PRIMARY KEY REFERENCES public.customers(id) ON DELETE CASCADE,
+  destination_encrypted text NOT NULL,
+  account_label text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.customer_refund_accounts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.customer_refund_accounts FROM PUBLIC,anon,authenticated;
+GRANT ALL ON public.customer_refund_accounts TO service_role;
+
+-- Block new records through the retired automated payout ledgers. Existing
+-- rows remain available for audit; new transfers must use this manual ledger.
+CREATE OR REPLACE FUNCTION public.block_retired_partner_payouts()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+BEGIN
+  RAISE EXCEPTION 'Automated partner payouts are disabled. Use the manual partner payout ledger.' USING errcode='55000';
+END;
+$function$;
+DROP TRIGGER IF EXISTS block_legacy_finance_payouts ON public.finance_operations;
+CREATE TRIGGER block_legacy_finance_payouts BEFORE INSERT ON public.finance_operations
+FOR EACH ROW WHEN (NEW.kind='payout') EXECUTE FUNCTION public.block_retired_partner_payouts();
+DROP TRIGGER IF EXISTS block_legacy_supervisor_payouts ON public.supervisor_payout_operations;
+CREATE TRIGGER block_legacy_supervisor_payouts BEFORE INSERT ON public.supervisor_payout_operations
+FOR EACH ROW EXECUTE FUNCTION public.block_retired_partner_payouts();
+
+INSERT INTO storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+VALUES ('manual-payout-proofs','manual-payout-proofs',false,5242880,ARRAY['image/jpeg','image/png','application/pdf'])
+ON CONFLICT (id) DO UPDATE SET public=false,file_size_limit=5242880,allowed_mime_types=ARRAY['image/jpeg','image/png','application/pdf'];
+
+CREATE OR REPLACE FUNCTION public.sync_manual_partner_payouts(p_booking_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE b public.bookings%rowtype; e record; v_recipient uuid; v_amount numeric(12,2);
+BEGIN
+  SELECT * INTO b FROM public.bookings WHERE id = p_booking_id;
+  IF NOT FOUND OR b.payment_hold_at IS NOT NULL OR b.status::text NOT IN ('customer_confirmed','payment_completed','closed')
+     OR b.service_validated_at IS NULL OR b.customer_confirmed_at IS NULL
+     OR NOT EXISTS (SELECT 1 FROM public.partner_payout_approvals a WHERE a.booking_id=b.id)
+     OR NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.booking_id=b.id AND p.status='paid' AND p.amount>=b.total_amount
+       AND lower(coalesce(p.payment_method::text,'')) NOT IN ('cod','cash'))
+     OR EXISTS (SELECT 1 FROM public.booking_service_disputes d WHERE d.booking_id=b.id AND d.status='open') THEN RETURN; END IF;
+
+  FOR e IN SELECT id,washer_id,washer_amount,status FROM public.washer_earnings WHERE booking_id=b.id LOOP
+    SELECT washer.user_id INTO v_recipient FROM public.washers washer JOIN public.profiles profile
+      ON profile.id=washer.user_id AND profile.role='washer' AND profile.is_active
+    WHERE washer.id=e.washer_id AND washer.is_active AND washer.is_verified;
+    v_amount := e.washer_amount;
+    IF v_recipient IS NOT NULL AND e.status='pending' AND v_amount>0
+       AND NOT EXISTS (SELECT 1 FROM public.finance_payout_items item WHERE item.earning_id=e.id) THEN
+      INSERT INTO public.partner_payouts(booking_id,earning_id,recipient_id,recipient_type,amount)
+      VALUES (b.id,e.id,v_recipient,'washer',v_amount) ON CONFLICT (earning_id) DO NOTHING;
+    END IF;
+  END LOOP;
+
+  FOR e IN SELECT id,supervisor_id,supervisor_amount,status FROM public.supervisor_earnings WHERE booking_id=b.id LOOP
+    v_recipient := e.supervisor_id; v_amount := e.supervisor_amount;
+    IF v_recipient IS NOT NULL AND e.status='pending' AND v_amount>0
+       AND e.id IN (SELECT se.id FROM public.supervisor_earnings se WHERE se.booking_id=b.id AND se.payout_operation_id IS NULL)
+       AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id=v_recipient AND p.role='supervisor' AND p.is_active) THEN
+      INSERT INTO public.partner_payouts(booking_id,earning_id,recipient_id,recipient_type,amount)
+      VALUES (b.id,e.id,v_recipient,'supervisor',v_amount) ON CONFLICT (earning_id) DO NOTHING;
+    END IF;
+  END LOOP;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.audit_manual_payout_creation()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+BEGIN
+  INSERT INTO public.payout_audit_logs(payout_id,action,new_status,remarks)
+  VALUES(NEW.id,'created','pending','Automatically generated from verified service earnings.');
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS partner_payouts_audit_creation ON public.partner_payouts;
+CREATE TRIGGER partner_payouts_audit_creation AFTER INSERT ON public.partner_payouts
+FOR EACH ROW EXECUTE FUNCTION public.audit_manual_payout_creation();
+
+CREATE OR REPLACE FUNCTION public.protect_manual_payout_history()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $function$
+BEGIN
+  IF TG_TABLE_NAME='partner_payouts' THEN
+    IF TG_OP <> 'UPDATE' THEN RAISE EXCEPTION 'Payout history cannot be deleted.' USING errcode='55000'; END IF;
+    IF OLD.status='paid' THEN RAISE EXCEPTION 'Paid payout records are immutable.' USING errcode='55000'; END IF;
+    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.booking_id IS DISTINCT FROM OLD.booking_id OR NEW.earning_id IS DISTINCT FROM OLD.earning_id
+      OR NEW.recipient_id IS DISTINCT FROM OLD.recipient_id OR NEW.recipient_type IS DISTINCT FROM OLD.recipient_type OR NEW.amount IS DISTINCT FROM OLD.amount
+      OR NEW.created_at IS DISTINCT FROM OLD.created_at OR NEW.created_by IS DISTINCT FROM OLD.created_by THEN
+      RAISE EXCEPTION 'Payout identity and calculated amount are immutable.' USING errcode='55000';
+    END IF;
+    IF NEW.status='paid' AND NOT EXISTS (SELECT 1 FROM public.payout_transactions t WHERE t.payout_id=OLD.id AND t.status='successful' AND t.amount=OLD.amount) THEN
+      RAISE EXCEPTION 'A payout requires a successful transaction record before it can be marked paid.' USING errcode='55000';
+    END IF;
+    NEW.updated_at := now();
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'Payout transaction and audit history cannot be changed or deleted.' USING errcode='55000';
+END;
+$function$;
+DROP TRIGGER IF EXISTS partner_payouts_immutable ON public.partner_payouts;
+CREATE TRIGGER partner_payouts_immutable BEFORE UPDATE OR DELETE ON public.partner_payouts
+FOR EACH ROW EXECUTE FUNCTION public.protect_manual_payout_history();
+DROP TRIGGER IF EXISTS payout_transactions_immutable ON public.payout_transactions;
+CREATE TRIGGER payout_transactions_immutable BEFORE UPDATE OR DELETE ON public.payout_transactions
+FOR EACH ROW EXECUTE FUNCTION public.protect_manual_payout_history();
+DROP TRIGGER IF EXISTS payout_audit_logs_immutable ON public.payout_audit_logs;
+CREATE TRIGGER payout_audit_logs_immutable BEFORE UPDATE OR DELETE ON public.payout_audit_logs
+FOR EACH ROW EXECUTE FUNCTION public.protect_manual_payout_history();
+
+CREATE OR REPLACE FUNCTION public.sync_manual_partner_payouts_trigger()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE v_booking_id uuid;
+BEGIN
+  v_booking_id := CASE WHEN TG_TABLE_NAME='bookings' THEN NEW.id ELSE NEW.booking_id END;
+  PERFORM public.sync_manual_partner_payouts(v_booking_id);
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS partner_payouts_booking_eligibility ON public.bookings;
+CREATE TRIGGER partner_payouts_booking_eligibility AFTER UPDATE OF status,customer_confirmed_at,service_validated_at,payment_hold_at ON public.bookings
+FOR EACH ROW EXECUTE FUNCTION public.sync_manual_partner_payouts_trigger();
+DROP TRIGGER IF EXISTS partner_payouts_washer_earning_eligibility ON public.washer_earnings;
+CREATE TRIGGER partner_payouts_washer_earning_eligibility AFTER INSERT OR UPDATE OF status,washer_amount ON public.washer_earnings
+FOR EACH ROW EXECUTE FUNCTION public.sync_manual_partner_payouts_trigger();
+DROP TRIGGER IF EXISTS partner_payouts_supervisor_earning_eligibility ON public.supervisor_earnings;
+CREATE TRIGGER partner_payouts_supervisor_earning_eligibility AFTER INSERT OR UPDATE OF status,supervisor_id,supervisor_amount ON public.supervisor_earnings
+FOR EACH ROW EXECUTE FUNCTION public.sync_manual_partner_payouts_trigger();
+DROP TRIGGER IF EXISTS partner_payouts_payment_eligibility ON public.payments;
+CREATE TRIGGER partner_payouts_payment_eligibility AFTER INSERT OR UPDATE OF status,amount ON public.payments
+FOR EACH ROW EXECUTE FUNCTION public.sync_manual_partner_payouts_trigger();
+CREATE OR REPLACE FUNCTION public.sync_manual_partner_payouts_after_legacy_release()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+BEGIN
+  PERFORM public.sync_manual_partner_payouts(earning.booking_id)
+    FROM public.washer_earnings earning WHERE earning.id=OLD.earning_id;
+  RETURN OLD;
+END;
+$function$;
+DROP TRIGGER IF EXISTS partner_payouts_after_legacy_release ON public.finance_payout_items;
+CREATE TRIGGER partner_payouts_after_legacy_release AFTER DELETE ON public.finance_payout_items
+FOR EACH ROW EXECUTE FUNCTION public.sync_manual_partner_payouts_after_legacy_release();
+
+CREATE OR REPLACE FUNCTION public.record_manual_payout_transaction(
+  p_payout_id uuid,p_actor_id uuid,p_payment_method text,p_reference text,p_amount numeric,
+  p_payment_date timestamptz,p_status text,p_notes text DEFAULT NULL,p_proof_path text DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE p public.partner_payouts%rowtype; t public.payout_transactions%rowtype; v_profile public.profiles%rowtype; v_old_status text;
+BEGIN
+  SELECT * INTO v_profile FROM public.profiles WHERE id=p_actor_id AND is_active AND role IN ('accountant','super_admin') FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Only an active Admin or Accountant may record manual payouts.' USING errcode='42501'; END IF;
+  SELECT * INTO p FROM public.partner_payouts WHERE id=p_payout_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Payout not found.' USING errcode='P0002'; END IF;
+  IF p.status='paid' THEN RAISE EXCEPTION 'A paid payout is immutable.' USING errcode='55000'; END IF;
+  IF p.status='cancelled' THEN RAISE EXCEPTION 'A cancelled payout cannot be paid.' USING errcode='55000'; END IF;
+  v_old_status := p.status;
+  IF NOT EXISTS (SELECT 1 FROM public.bookings b WHERE b.id=p.booking_id AND b.payment_hold_at IS NULL
+    AND b.status::text IN ('customer_confirmed','payment_completed','closed') AND b.customer_confirmed_at IS NOT NULL
+    AND b.service_validated_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.booking_service_disputes d WHERE d.booking_id=b.id AND d.status='open')
+    AND EXISTS (SELECT 1 FROM public.payments payment WHERE payment.booking_id=b.id AND payment.status='paid' AND payment.amount>=b.total_amount
+      AND lower(coalesce(payment.payment_method::text,'')) NOT IN ('cod','cash'))) THEN
+    RAISE EXCEPTION 'Booking confirmations, captured payment, or payout eligibility changed. Keep this payout pending until resolved.' USING errcode='55000';
+  END IF;
+  IF p.recipient_type='washer' AND NOT EXISTS (SELECT 1 FROM public.washer_earnings e JOIN public.washers w ON w.id=e.washer_id
+    WHERE e.id=p.earning_id AND e.booking_id=p.booking_id AND w.user_id=p.recipient_id AND e.status='pending' AND e.washer_amount=p.amount
+    AND NOT EXISTS (SELECT 1 FROM public.finance_payout_items item WHERE item.earning_id=e.id)) THEN
+    RAISE EXCEPTION 'Washer earning is no longer eligible for manual payout.' USING errcode='55000';
+  ELSIF p.recipient_type='supervisor' AND NOT EXISTS (SELECT 1 FROM public.supervisor_earnings e
+    WHERE e.id=p.earning_id AND e.booking_id=p.booking_id AND e.supervisor_id=p.recipient_id AND e.status='pending'
+    AND e.supervisor_amount=p.amount AND e.payout_operation_id IS NULL) THEN
+    RAISE EXCEPTION 'Supervisor earning is no longer eligible for manual payout.' USING errcode='55000';
+  END IF;
+  IF p_payment_method NOT IN ('upi','bank_transfer') OR p_status NOT IN ('successful','failed') THEN RAISE EXCEPTION 'Choose a supported method and transaction result.' USING errcode='22023'; END IF;
+  IF p_status='successful' AND (p_reference IS NULL OR char_length(btrim(p_reference)) NOT BETWEEN 3 AND 120) THEN RAISE EXCEPTION 'Enter the actual UTR or transaction reference.' USING errcode='22023'; END IF;
+  IF p_status='failed' AND p_reference IS NOT NULL AND char_length(btrim(p_reference)) NOT BETWEEN 3 AND 120 THEN RAISE EXCEPTION 'Transaction reference must be 3 to 120 characters when supplied.' USING errcode='22023'; END IF;
+  IF p_amount IS NULL OR p_amount<=0 OR round(p_amount,2)<>p.amount THEN RAISE EXCEPTION 'Entered amount must match the calculated payout amount.' USING errcode='22023'; END IF;
+  IF p_payment_date IS NULL OR p_payment_date>now()+interval '1 day' THEN RAISE EXCEPTION 'Enter a valid payment date.' USING errcode='22023'; END IF;
+  IF p_notes IS NOT NULL AND char_length(p_notes)>1000 THEN RAISE EXCEPTION 'Notes are too long.' USING errcode='22023'; END IF;
+  INSERT INTO public.payout_transactions(payout_id,payment_method,transaction_reference,amount,payment_date,status,notes,proof_path,recorded_by)
+  VALUES(p.id,p_payment_method,nullif(btrim(p_reference),''),p.amount,p_payment_date,p_status,nullif(btrim(p_notes),''),p_proof_path,p_actor_id) RETURNING * INTO t;
+  UPDATE public.partner_payouts SET status=CASE WHEN p_status='successful' THEN 'paid' ELSE 'failed' END,
+    paid_at=CASE WHEN p_status='successful' THEN p_payment_date ELSE NULL END,updated_at=now()
+  WHERE id=p.id RETURNING * INTO p;
+  IF p_status='successful' THEN
+    IF p.recipient_type='washer' THEN UPDATE public.washer_earnings SET status='settled',settled_at=p_payment_date WHERE id=p.earning_id;
+    ELSE UPDATE public.supervisor_earnings SET status='settled',settled_at=p_payment_date WHERE id=p.earning_id; END IF;
+    INSERT INTO public.notifications(user_id,title,message,type,reference_id)
+    VALUES(p.recipient_id,'Payout recorded', 'A manual payout of INR '||to_char(p.amount,'FM999999990.00')||' for booking '||p.booking_id||' was recorded.', 'partner_payout_paid',p.booking_id);
+  END IF;
+  INSERT INTO public.payout_audit_logs(payout_id,admin_id,action,old_status,new_status,remarks)
+  VALUES(p.id,p_actor_id,CASE WHEN p_status='successful' THEN 'marked_paid' ELSE 'payment_failed' END,
+    v_old_status,p.status,
+    coalesce(nullif(btrim(p_notes),''),p_status||' manual transfer'||CASE WHEN nullif(btrim(p_reference),'') IS NULL THEN '' ELSE ' · '||btrim(p_reference) END));
+  RETURN jsonb_build_object('payout',to_jsonb(p),'transaction',to_jsonb(t));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.get_manual_payout_summary()
+RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+  SELECT jsonb_build_object(
+    'pending',coalesce(sum(amount) FILTER (WHERE status='pending'),0),
+    'paid',coalesce(sum(amount) FILTER (WHERE status='paid'),0),
+    'failed',coalesce(sum(amount) FILTER (WHERE status='failed'),0),
+    'washerPending',coalesce(sum(amount) FILTER (WHERE status='pending' AND recipient_type='washer'),0),
+    'supervisorPending',coalesce(sum(amount) FILTER (WHERE status='pending' AND recipient_type='supervisor'),0),
+    'washerPaid',coalesce(sum(amount) FILTER (WHERE status='paid' AND recipient_type='washer'),0),
+    'supervisorPaid',coalesce(sum(amount) FILTER (WHERE status='paid' AND recipient_type='supervisor'),0)
+  ) FROM public.partner_payouts;
+$function$;
+CREATE OR REPLACE FUNCTION public.cancel_manual_partner_payout(p_payout_id uuid,p_actor_id uuid,p_reason text)
+RETURNS public.partner_payouts LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE p public.partner_payouts%rowtype; v_old_status text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id=p_actor_id AND is_active AND role IN ('accountant','super_admin')) THEN
+    RAISE EXCEPTION 'Only an active Admin or Accountant may cancel a payout.' USING errcode='42501';
+  END IF;
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) NOT BETWEEN 3 AND 1000 THEN RAISE EXCEPTION 'Add a cancellation reason.' USING errcode='22023'; END IF;
+  SELECT * INTO p FROM public.partner_payouts WHERE id=p_payout_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Payout not found.' USING errcode='P0002'; END IF;
+  IF p.status NOT IN ('pending','failed') THEN RAISE EXCEPTION 'Only unpaid payouts can be cancelled.' USING errcode='55000'; END IF;
+  IF EXISTS (SELECT 1 FROM public.payout_transactions WHERE payout_id=p.id AND status='successful') THEN RAISE EXCEPTION 'A payout with a successful transaction cannot be cancelled.' USING errcode='55000'; END IF;
+  v_old_status := p.status;
+  UPDATE public.partner_payouts SET status='cancelled',updated_at=now() WHERE id=p.id RETURNING * INTO p;
+  INSERT INTO public.payout_audit_logs(payout_id,admin_id,action,old_status,new_status,remarks)
+  VALUES(p.id,p_actor_id,'cancelled',v_old_status,'cancelled',btrim(p_reason));
+  RETURN p;
+END;
+$function$;
+CREATE OR REPLACE FUNCTION public.approve_partner_payout_booking(p_booking_id uuid,p_actor_id uuid,p_notes text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
+DECLARE b public.bookings%rowtype; v_existing public.partner_payout_approvals%rowtype; v_count integer;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id=p_actor_id AND is_active AND role IN ('accountant','super_admin')) THEN
+    RAISE EXCEPTION 'Only an active Admin or Accountant may approve partner payouts.' USING errcode='42501';
+  END IF;
+  IF p_notes IS NOT NULL AND char_length(p_notes)>1000 THEN RAISE EXCEPTION 'Approval note is too long.' USING errcode='22023'; END IF;
+  SELECT * INTO b FROM public.bookings WHERE id=p_booking_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Booking not found.' USING errcode='P0002'; END IF;
+  IF b.payment_hold_at IS NOT NULL OR b.status::text NOT IN ('customer_confirmed','payment_completed','closed')
+    OR b.service_validated_at IS NULL OR b.customer_confirmed_at IS NULL
+    OR NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.booking_id=b.id AND p.status='paid' AND p.amount>=b.total_amount
+      AND lower(coalesce(p.payment_method::text,'')) NOT IN ('cod','cash'))
+    OR EXISTS (SELECT 1 FROM public.booking_service_disputes d WHERE d.booking_id=b.id AND d.status='open') THEN
+    RAISE EXCEPTION 'Both confirmations, validated service, captured payment, and clear dispute/hold status are required.' USING errcode='55000';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.washer_earnings e JOIN public.washers w ON w.id=e.washer_id
+    JOIN public.profiles partner ON partner.id=w.user_id AND partner.role='washer' AND partner.is_active
+    WHERE e.booking_id=b.id AND e.status='pending' AND e.washer_amount>0 AND w.is_active AND w.is_verified) THEN
+    RAISE EXCEPTION 'No eligible washer earning is available for this booking.' USING errcode='55000';
+  END IF;
+  INSERT INTO public.partner_payout_approvals(booking_id,approved_by,notes) VALUES(b.id,p_actor_id,nullif(btrim(p_notes),''))
+    ON CONFLICT (booking_id) DO NOTHING;
+  SELECT * INTO v_existing FROM public.partner_payout_approvals WHERE booking_id=b.id;
+  PERFORM public.sync_manual_partner_payouts(b.id);
+  SELECT count(*) INTO v_count FROM public.partner_payouts WHERE booking_id=b.id;
+  IF v_existing.approved_by=p_actor_id THEN
+    INSERT INTO public.payout_audit_logs(payout_id,admin_id,action,old_status,new_status,remarks)
+    SELECT payout.id,p_actor_id,'admin_approved',NULL,payout.status,coalesce(nullif(btrim(p_notes),''),'Admin approved eligible booking for manual payout.')
+    FROM public.partner_payouts payout WHERE payout.booking_id=b.id
+      AND NOT EXISTS (SELECT 1 FROM public.payout_audit_logs log WHERE log.payout_id=payout.id AND log.action='admin_approved');
+  END IF;
+  RETURN jsonb_build_object('booking_id',b.id,'approved_by',v_existing.approved_by,'approved_at',v_existing.approved_at,'payout_count',v_count);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.sync_manual_partner_payouts(uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.block_retired_partner_payouts() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.record_manual_payout_transaction(uuid,uuid,text,text,numeric,timestamptz,text,text,text) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.get_manual_payout_summary() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.cancel_manual_partner_payout(uuid,uuid,text) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.approve_partner_payout_booking(uuid,uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.sync_manual_partner_payouts(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.record_manual_payout_transaction(uuid,uuid,text,text,numeric,timestamptz,text,text,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.get_manual_payout_summary() TO service_role;
+GRANT EXECUTE ON FUNCTION public.cancel_manual_partner_payout(uuid,uuid,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.approve_partner_payout_booking(uuid,uuid,text) TO service_role;
+
+ALTER TABLE public.partner_payouts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.partner_payout_approvals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payout_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payout_audit_logs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.partner_payouts,public.partner_payout_approvals,public.payout_transactions,public.payout_audit_logs FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.partner_payouts,public.partner_payout_approvals,public.payout_transactions,public.payout_audit_logs TO service_role;
+
+-- Backfill already eligible, verified earning rows without creating duplicates.
+DO $backfill$
+DECLARE v_id uuid;
+BEGIN
+  FOR v_id IN
+    SELECT DISTINCT b.id FROM public.bookings b
+    JOIN public.payments p ON p.booking_id=b.id AND p.status='paid' AND p.amount>=b.total_amount
+    WHERE b.payment_hold_at IS NULL AND b.customer_confirmed_at IS NOT NULL AND b.service_validated_at IS NOT NULL
+      AND b.status::text IN ('customer_confirmed','payment_completed','closed')
+      AND NOT EXISTS (SELECT 1 FROM public.booking_service_disputes d WHERE d.booking_id=b.id AND d.status='open')
+      AND (EXISTS (SELECT 1 FROM public.washer_earnings e WHERE e.booking_id=b.id AND e.status='pending')
+        OR EXISTS (SELECT 1 FROM public.supervisor_earnings se WHERE se.booking_id=b.id AND se.status='pending'))
+  LOOP PERFORM public.sync_manual_partner_payouts(v_id); END LOOP;
+END;
+$backfill$;
+NOTIFY pgrst,'reload schema';
+COMMIT;

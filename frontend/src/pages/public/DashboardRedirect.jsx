@@ -67,7 +67,7 @@ function DashboardRedirect() {
     case "accountant":
       return (
         <Navigate
-          to="/accountant"
+          to="/admin/payments"
           replace
         />
       );

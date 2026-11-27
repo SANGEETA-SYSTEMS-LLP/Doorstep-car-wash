@@ -19,7 +19,7 @@ test("profile security migration prevents self-promotion and recursive reads", a
  create policy profiles_update_own on profiles for update to authenticated using(id=auth.uid()) with check(id=auth.uid());
  create policy admins_select_profiles on profiles for select to authenticated using(exists(select 1 from profiles p where p.id=auth.uid() and p.role='super_admin'));
  `);
- const sql = await readFile(new URL('../../supabase/archive/supabase-before-cleanup-20261015/migrations/20261015090000_harden_client_profile_updates.sql', import.meta.url),'utf8');
+ const sql = await readFile(new URL('../../supabase/migrations/20261015090000_harden_client_profile_updates.sql', import.meta.url),'utf8');
  await db.exec(sql); await db.exec(sql);
  // Simulate a legacy policy replay after hardening.
  await db.exec("create policy stale_recursive_profiles on profiles for select to authenticated using(exists(select 1 from profiles p where p.id=auth.uid()))");
@@ -27,7 +27,7 @@ test("profile security migration prevents self-promotion and recursive reads", a
  await assert.rejects(db.query('select * from profiles'), error => error.code === '42P17');
  await db.exec('reset role');
  await db.exec("insert into profiles values ('22222222-2222-4222-8222-222222222222','customer',true,'Other customer')");
- const repair=await readFile(new URL('../../supabase/migrations/20261016090000_repair_recursive_profile_policies.sql',import.meta.url),'utf8');
+ const repair=await readFile(new URL('../../supabase/migrations/20261015180000_repair_profile_read_policies.sql',import.meta.url),'utf8');
  await db.exec(repair); await db.exec(repair);
  await db.exec('set role authenticated');
  assert.equal((await db.query('select * from profiles')).rows.length,1);

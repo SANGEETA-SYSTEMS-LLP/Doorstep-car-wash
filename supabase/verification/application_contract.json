@@ -216,6 +216,37 @@
       "status",
       "payment_reference",
       "processed_at"
+    ],
+    "partner_payouts": [
+      "id",
+      "booking_id",
+      "earning_id",
+      "recipient_id",
+      "recipient_type",
+      "amount",
+      "status",
+      "paid_at"
+    ],
+    "partner_payout_approvals": [
+      "booking_id",
+      "approved_by",
+      "approved_at"
+    ],
+    "payout_transactions": [
+      "id",
+      "payout_id",
+      "transaction_reference",
+      "amount",
+      "status",
+      "proof_path"
+    ],
+    "payout_audit_logs": [
+      "id",
+      "payout_id",
+      "admin_id",
+      "action",
+      "old_status",
+      "new_status"
     ]
   },
   "rpcs": [
@@ -224,7 +255,6 @@
     "begin_finance_operation",
     "reconcile_finance_operation",
     "reserve_finance_operation",
-    "record_cod_payment_once",
     "supervisor_assign_washer",
     "supervisor_add_washer",
     "hash_service_otp",
@@ -232,6 +262,10 @@
     "accept_booking_assignment",
     "reserve_razorpay_payment_order",
     "complete_booking_payment",
-    "cancel_customer_booking"
+    "cancel_customer_booking",
+    "approve_partner_payout_booking",
+    "record_manual_payout_transaction",
+    "cancel_manual_partner_payout",
+    "get_manual_payout_summary"
   ]
 }

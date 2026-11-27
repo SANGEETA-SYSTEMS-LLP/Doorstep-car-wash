@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import { LockKeyhole } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import usePaymentWorkflow from "./usePaymentWorkflow";
@@ -13,18 +12,11 @@ function Payment() {
     processing,
     handlePayment,
   } = usePaymentWorkflow();
-  const checkoutStarted = useRef(false);
   const packagePrice = booking.package?.price || 0;
   const taxInclusive = isGstInclusivePackage(booking.package);
   const servicePrice = taxInclusive ? packagePrice * 100 / (100 + GST_RATE_PERCENT) : packagePrice;
   const offerDiscount = Number(booking.appliedOffer?.discountAmount || 0);
   const { discountAmount: discount, automaticDiscountAmount, offerDiscountAmount, taxAmount, totalAmount: total } = getCheckoutPriceBreakdown(packagePrice, offerDiscount, taxInclusive);
-
-  useEffect(() => {
-    if (checkoutStarted.current) return;
-    checkoutStarted.current = true;
-    void handlePayment();
-  }, [handlePayment]);
 
   return (
     <div className="min-h-screen bg-slate-50">

@@ -45,21 +45,33 @@ test("shared one-time wash tiers are valid for luxury vehicles", async () => {
   assert.equal(result.response.package.price, 100);
 });
 
-test("one-time tiers are provisioned at fixed prices and shared across vehicle types", async () => {
+test("one-time wash tiers use fixed prices and are shared across vehicle types", async () => {
   calls = [];
   fixtures = [
     { data: { id: "customer-1" } },
     { data: { id, vehicle_type: "luxury" } },
-    { data: [{ id: "wash-service", name: "Exterior Wash" }] },
-    { data: { duration_minutes: 30, washer_commission_percent: 65 } },
-    { data: [] },
-    { data: { id: "tier-100", name: "Essential Exterior Wash", price: 100, vehicle_type: "all vehicles" } },
-    { data: { id: "tier-130", name: "Plus Exterior Wash", price: 130, vehicle_type: "all vehicles" } },
-    { data: { id: "tier-150", name: "Premium Exterior Wash", price: 150, vehicle_type: "all vehicles" } },
+    {
+      data: [
+        { id: "tier-100", name: "Essential Exterior Wash", price: 999, vehicle_type: "all vehicles", is_active: true },
+        { id: "tier-130", name: "Plus Exterior Wash", price: 999, vehicle_type: "all vehicles", is_active: true },
+        { id: "tier-150", name: "Premium Exterior Wash", price: 999, vehicle_type: "all vehicles", is_active: true },
+      ],
+    },
   ];
   let response, error;
-  await ensureOneTimeWashPackages({ user: { id: "verified-user" }, body: { vehicleId: id } }, { json(value) { response = value; } }, value => { error = value; });
+  await ensureOneTimeWashPackages(
+    {
+      user: { id: "verified-user" },
+      body: { vehicleId: id },
+    },
+    { json(value) { response = value; } },
+    value => { error = value; }
+  );
   assert.equal(error, undefined);
   assert.deepEqual(response.packages.map(item => item.price), [100, 130, 150]);
-  assert.ok(calls.some(call => call.table === "service_packages" && call.steps.some(step => step[0] === "insert" && step[1].vehicle_type === "all vehicles")));
+  assert.equal(response.vehicleType, "luxury");
+
+  // This controller filters existing packages; it does not insert new ones.
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(call => !call.steps.some(step => step[0] === "insert")));
 });

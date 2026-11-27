@@ -24,9 +24,9 @@ function LoginForm({ showPassword, setShowPassword, email, setEmail, password, s
               WELCOME BACK
             </p>
 
-            <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
               Login to your account
-            </h2>
+            </h1>
 
             <p className="mt-3 text-slate-500">
               Enter your details to manage your bookings and car

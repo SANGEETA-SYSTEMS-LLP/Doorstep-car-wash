@@ -35,12 +35,29 @@ test("address mutations reject invalid input and client-supplied ownership", asy
   }
 });
 test("updates and deletes restrict writes to the signed-in customer's addresses", async () => {
-  for (const handler of [updateAddress, deleteAddress]) {
-    assert.equal((await run(handler)).error, undefined);
-    assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "customer_id" && s[2] === "owned-customer"));
-    assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "id" && s[2] === id));
-    assert.equal((await run(handler, body, [{ data: { id: "owned-customer" } }, { data: null }])).error.status, 404);
-  }
+  // Update address
+  const updateResult = await run(updateAddress);
+  assert.equal(updateResult.error, undefined);
+  assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "customer_id" && s[2] === "owned-customer"));
+  assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "id" && s[2] === id));
+
+  // Delete address: customer, address, linked bookings, delete result
+  const deleteResult = await run(deleteAddress, body, [
+    { data: { id: "owned-customer" } },
+    { data: { id } },
+    { data: [] },
+    { data: { id } },
+  ]);
+  assert.equal(deleteResult.error, undefined);
+  assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "customer_id" && s[2] === "owned-customer"));
+  assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "id" && s[2] === id));
+
+  // Missing address
+  const missingAddress = await run(deleteAddress, body, [
+    { data: { id: "owned-customer" } },
+    { data: null },
+  ]);
+  assert.equal(missingAddress.error.status, 404);
 });
 test("booking confirmation reuses unchanged addresses and rejects another customer's address", async () => {
   const existing = { ...body, id };
@@ -49,8 +66,26 @@ test("booking confirmation reuses unchanged addresses and rejects another custom
   assert.equal((await run(saveAddress, { ...body, address_id: id }, [{ data: { id: "owned-customer" } }, { data: null }])).error.status, 404);
   assert.equal(calls.length, 2);
 });
-test("linked booking addresses cannot be deleted", async () => {
-  const result = await run(deleteAddress, body, [{ data: { id: "owned-customer" } }, { error: { code: "23503" } }]);
-  assert.equal(result.error.status, 409);
-  assert.match(result.error.message, /linked to a booking/);
+test("linked booking address is preserved in booking before address deletion", async () => {
+  const result = await run(deleteAddress, body, [
+    { data: { id: "owned-customer" } },
+    { data: { id, address_line: "12 Main Street", latitude: 20.76435, longitude: 86.39586, tower: "Tower A", flat_number: "101", landmark: "Near Main Gate" } },
+    { data: [{ id: "booking-1", service_address: "12 Main Street", latitude: 20.76435, longitude: 86.39586, tower: "Tower A", flat_number: "101", landmark: "Near Main Gate" }] },
+    { data: { id: "booking-1" } },
+    { data: { id } },
+  ]);
+
+  assert.equal(result.error, undefined);
+  const bookingUpdate = calls.find(call => call.table === "bookings" && call.steps.some(step => step[0] === "update"));
+  assert.ok(bookingUpdate);
+  const updatePayload = bookingUpdate.steps.find(step => step[0] === "update")[1];
+  assert.equal(updatePayload.address_id, null);
+  assert.equal(updatePayload.service_address, "12 Main Street");
+  assert.equal(updatePayload.latitude, 20.76435);
+  assert.equal(updatePayload.longitude, 86.39586);
+  assert.equal(updatePayload.tower, "Tower A");
+  assert.equal(updatePayload.flat_number, "101");
+  assert.equal(updatePayload.landmark, "Near Main Gate");
+  assert.ok(bookingUpdate.steps.some(step => step[0] === "eq" && step[1] === "address_id" && step[2] === id));
+  assert.ok(calls.some(call => call.table === "customer_addresses" && call.steps.some(step => step[0] === "delete")));
 });

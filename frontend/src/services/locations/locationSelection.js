@@ -6,9 +6,10 @@ export function pinLocation(position) {
 }
 export async function resolveLocationSelection(position, resolvedAddress, { lookup, coverage }) {
   const pin = pinLocation(position);
+  const postalCode = resolvedAddress?.postalCode || resolvedAddress?.postal_code || "";
   const [addressResult, coverageResult] = await Promise.allSettled([
     resolvedAddress ? Promise.resolve({ ...resolvedAddress, latitude: pin.latitude, longitude: pin.longitude }) : lookup(position),
-    coverage(pin),
+    coverage({ ...pin, postalCode }),
   ]);
   return {
     location: addressResult.status === "fulfilled" ? addressResult.value : pin,

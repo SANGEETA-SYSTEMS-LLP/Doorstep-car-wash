@@ -7,7 +7,7 @@ export async function myEarnings(req, res, next) {
     const washer = await getWasherForUser(req.user.id);
     const page = Number(req.query.page || 1);
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) throw Object.assign(new Error("Invalid page."), { status: 400 });
-    const { data, count, error } = await db.from("washer_earnings").select("id, booking_id, gross_amount, platform_commission, washer_amount, status, settled_at, created_at", { count: "exact" }).eq("washer_id", washer.id).order("created_at", { ascending: false }).range((page - 1) * 25, page * 25 - 1);
+    const { data, count, error } = await db.from("washer_earnings").select("id, booking_id, gross_amount, platform_commission, supervisor_amount, washer_amount, status, settled_at, created_at", { count: "exact" }).eq("washer_id", washer.id).order("created_at", { ascending: false }).range((page - 1) * 25, page * 25 - 1);
     if (error) throw error;
     const bookingIds = [...new Set((data || []).map(row => row.booking_id).filter(Boolean))];
     let payments = [];
@@ -17,24 +17,29 @@ export async function myEarnings(req, res, next) {
       if (result.error) throw result.error;
       payments = result.data || [];
     }
-    const earningIds = (data || []).filter(row => row.status === "settled").map(row => row.id);
-    let payoutOperations = [];
-    if (earningIds.length) {
-      const result = await db.from("finance_payout_items").select("earning_id,operation_id").in("earning_id", earningIds);
-      if (result.error) throw result.error;
-      const operationIds = [...new Set((result.data || []).map(row => row.operation_id).filter(Boolean))];
-      if (operationIds.length) {
-        const operationsResult = await db.from("finance_operations").select("id,provider_id,provider_status,processed_at,status,provider_request").in("id", operationIds);
-        if (operationsResult.error) throw operationsResult.error;
-        payoutOperations = (result.data || []).map(item => {
-          const operation = (operationsResult.data || []).find(row => row.id === item.operation_id);
-          return { ...item, operation: operation ? {
-            id: operation.id, provider_id: operation.provider_id, provider_status: operation.provider_status,
-            processed_at: operation.processed_at, status: operation.status,
-            payment_method: String(operation.provider_request?.mode || "IMPS").toUpperCase() === "UPI"
-              ? "UPI (RazorpayX)"
-              : `Bank transfer · ${String(operation.provider_request?.mode || "IMPS").toUpperCase()} (RazorpayX)`,
-          } : null };
+    const earningIds = (data || []).map(row => row.id);
+    const payoutByEarning = new Map();
+    for (let offset = 0; offset < earningIds.length; offset += 500) {
+      const batch = earningIds.slice(offset, offset + 500);
+      if (!batch.length) continue;
+      const { data: payouts, error: payoutError } = await db.from("partner_payouts")
+        .select("id,earning_id,status,paid_at,amount,recipient_type")
+        .in("earning_id", batch).eq("recipient_id", req.user.id);
+      if (payoutError) throw payoutError;
+      const payoutIds = (payouts || []).map(row => row.id);
+      const { data: transactions, error: transactionError } = payoutIds.length
+        ? await db.from("payout_transactions").select("payout_id,payment_method,transaction_reference,payment_date,status").in("payout_id", payoutIds).order("created_at", { ascending: false })
+        : { data: [], error: null };
+      if (transactionError) throw transactionError;
+      const transactionByPayout = new Map();
+      for (const transaction of transactions || []) if (!transactionByPayout.has(transaction.payout_id)) transactionByPayout.set(transaction.payout_id, transaction);
+      for (const payout of payouts || []) {
+        const transaction = transactionByPayout.get(payout.id);
+        payoutByEarning.set(payout.earning_id, {
+          id: payout.id, status: payout.status, processed_at: payout.paid_at,
+          payment_method: transaction?.payment_method === "upi" ? "UPI" : transaction?.payment_method === "bank_transfer" ? "Bank transfer" : "Manual transfer",
+          transfer_status: transaction?.status || payout.status,
+          transaction_reference: transaction?.transaction_reference || null,
         });
       }
     }
@@ -43,8 +48,11 @@ export async function myEarnings(req, res, next) {
       const previous = paymentByBooking.get(payment.booking_id);
       if (!previous || (payment.status === "paid" && previous.status !== "paid")) paymentByBooking.set(payment.booking_id, payment);
     }
-    const operationByEarning = new Map(payoutOperations.map(item => [item.earning_id, item.operation]));
-    const rows = (data || []).map(row => ({ ...row, payment: paymentByBooking.get(row.booking_id) || null, payout: operationByEarning.get(row.id) || null, payout_method: operationByEarning.get(row.id)?.payment_method || (row.status === "settled" ? "RazorpayX payout" : "Pending payout") }));
+    const rows = (data || []).map(row => {
+      const payout = payoutByEarning.get(row.id) || null;
+      return { ...row, payment: paymentByBooking.get(row.booking_id) || null, payout,
+        payout_method: payout?.payment_method || (row.status === "settled" ? "Paid" : "Pending payout") };
+    });
     res.json({ success: true, rows, count: count || 0, page, pageSize: 25 });
   } catch (err) { next(err); }
 }

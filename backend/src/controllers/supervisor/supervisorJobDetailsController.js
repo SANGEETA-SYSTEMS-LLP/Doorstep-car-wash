@@ -4,7 +4,7 @@ import { referenceId } from "../../../../shared/referenceId.mjs";
 import { washerHasScheduleConflict } from "../../services/booking/bookingAssignmentService.js";
 import { getSignedServicePhotos } from "../serviceOperations/servicePhotoController.js";
 import { enrichSupervisorBookings, normalizeServiceAddress } from "./supervisorBookingEnrichment.js";
-import { isWithinSupervisorArea } from "../../services/supervisor/supervisorServiceArea.js";
+import { isWithinSupervisorArea, samePostalCode } from "../../services/supervisor/supervisorServiceArea.js";
 
 export async function getSupervisorJobDetails(req, res) {
   try {
@@ -125,6 +125,8 @@ export async function getSupervisorJobDetails(req, res) {
       const washerLongitude = location?.service_longitude ?? location?.longitude;
       const sameServiceAddress = normalizeServiceAddress(booking.service_address) !== ""
         && normalizeServiceAddress(booking.service_address) === normalizeServiceAddress(washer.current_address);
+      const sameServicePostalCode = samePostalCode(booking.service_address, washer.current_address)
+        && samePostalCode(booking.service_address, req.supervisorArea?.address);
       const measuredDistanceKm = calculateDistanceKm(booking.latitude, booking.longitude, washerLatitude, washerLongitude);
       const distanceKm = measuredDistanceKm;
       const age = (Date.now() - Date.parse(location?.updated_at || "")) / 60000;
@@ -135,7 +137,7 @@ export async function getSupervisorJobDetails(req, res) {
       if (booking.latitude == null || booking.longitude == null) reasons.push("Booking map coordinates are missing.");
       if (distanceKm == null) reasons.push("Valid booking and washer map locations are required.");
       const radiusKm = Math.min(Math.max(Number(washer.service_radius_km) || 5, 5), 100);
-      if (distanceKm != null && distanceKm > radiusKm) reasons.push("Booking is outside this washer's service radius.");
+      if (!sameServicePostalCode && distanceKm != null && distanceKm > radiusKm) reasons.push("Booking is outside this washer's service radius or PIN code.");
       if (!Number.isFinite(age) || age > 15) reasons.push("Washer must refresh their live location.");
       if (exclusionReasonByWasherId.has(washer.id)) reasons.push(exclusionReasonByWasherId.get(washer.id));
       if (await washerHasScheduleConflict(washer.id, booking, bookingPackage)) reasons.push("Washer has a conflicting booking.");
@@ -148,6 +150,7 @@ export async function getSupervisorJobDetails(req, res) {
         locationUpdatedAt: location?.updated_at,
         distanceKm: distanceKm == null ? null : Number(distanceKm.toFixed(2)),
         serviceAddressMatched: sameServiceAddress,
+        servicePostalCodeMatched: sameServicePostalCode,
         eligible: reasons.length === 0, reasons,
       });
     }

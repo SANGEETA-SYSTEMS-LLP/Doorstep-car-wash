@@ -2,7 +2,7 @@ import { supabaseAdmin } from "../../config/supabase.js";
 import { provisionPendingWasher } from "../../services/washer/washerSignupService.js";
 import { validWasherLocation } from "../../services/washer/washerLocationService.js";
 import { referenceId } from "../../../../shared/referenceId.mjs";
-import { isWithinSupervisorArea, washerCanServeSupervisorArea, SUPERVISOR_SERVICE_RADIUS_KM } from "../../services/supervisor/supervisorServiceArea.js";
+import { isWithinSupervisorArea, washerCanServeSupervisorArea, postalCodeFromAddress, samePostalCode, SUPERVISOR_SERVICE_RADIUS_KM } from "../../services/supervisor/supervisorServiceArea.js";
 
 export async function addSupervisorWasher(req, res) {
   if (!["supervisor", "sub_admin", "super_admin"].includes(req.profile?.role)) return res.status(403).json({ message: "Sign in with a supervisor or administrator account to add washers." });
@@ -13,13 +13,16 @@ export async function addSupervisorWasher(req, res) {
   const mobile = typeof phone === "string" ? phone.replace(/[\s()-]/g, "") : "";
   if (fullName.length < 2 || fullName.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) || mail.length > 254 || !/^\+?[0-9]{10,15}$/.test(mobile)) return res.status(400).json({ message: "Enter a valid washer name, email and phone number." });
   if (!validWasherLocation(location) || !Number.isFinite(radius) || radius <= 0 || radius > 100) return res.status(400).json({ message: "Select a map location, enter a complete address and a service radius up to 100 km." });
-  if (req.profile?.role === "supervisor" && !isWithinSupervisorArea({ latitude: location.latitude, longitude: location.longitude }, req.supervisorArea)) return res.status(400).json({ message: `Add this washer within your saved ${SUPERVISOR_SERVICE_RADIUS_KM} km service area.` });
+  const washerPin = postalCodeFromAddress(location);
+  if (!washerPin) return res.status(400).json({ message: "Enter the washer's six-digit PIN code." });
+  if (req.profile?.role === "supervisor" && !samePostalCode(location, req.supervisorArea?.address)) return res.status(400).json({ message: "The washer and supervisor service addresses must use the same six-digit PIN code." });
+  if (req.profile?.role === "supervisor" && !isWithinSupervisorArea({ latitude: location.latitude, longitude: location.longitude, address: location.address, postalCode: location.postalCode }, req.supervisorArea)) return res.status(400).json({ message: `Add this washer within your saved ${SUPERVISOR_SERVICE_RADIUS_KM} km service area or use the same PIN code.` });
   if (typeof password !== "string" || password.length < 8 || password.length > 128) return res.status(400).json({ message: "Enter a password with at least 8 characters." });
   let createdUser;
   try {
     const { data, error } = await supabaseAdmin.auth.admin.createUser({
       email: mail, password, email_confirm: true,
-      user_metadata: { full_name: fullName, phone: mobile, requested_role: "washer", washer_signup_location: location },
+      user_metadata: { full_name: fullName, phone: mobile, requested_role: "washer", washer_signup_location: { ...location, postalCode: washerPin } },
     });
     if (error) return res.status(400).json({ message: error.message });
     createdUser = data.user;
@@ -81,7 +84,10 @@ export async function linkSupervisorWasher(req, res) {
       latitude: locationResult.data.service_latitude ?? locationResult.data.latitude,
       longitude: locationResult.data.service_longitude ?? locationResult.data.longitude,
     };
-    if (req.profile?.role === "supervisor" && !washerCanServeSupervisorArea(serviceLocation, washer.service_radius_km, req.supervisorArea)) {
+    if (req.profile?.role === "supervisor" && !samePostalCode(washer.current_address, req.supervisorArea?.address)) {
+      return res.status(400).json({ message: "The washer and supervisor service addresses must use the same six-digit PIN code." });
+    }
+    if (req.profile?.role === "supervisor" && !washerCanServeSupervisorArea(serviceLocation, washer.service_radius_km, req.supervisorArea, washer.current_address)) {
       return res.status(400).json({ message: "This washer's service range does not reach your supervisor area." });
     }
     let update = supabaseAdmin.from("washers").update({ supervisor_id: req.user.id }).eq("id", washer.id).eq("is_active", true);

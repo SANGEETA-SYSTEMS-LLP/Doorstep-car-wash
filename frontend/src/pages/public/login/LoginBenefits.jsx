@@ -10,9 +10,9 @@ function LoginBenefits() {
         <div className="login-benefits-content my-auto w-full max-w-xl py-8">
           <p className="mb-5 w-fit border-y border-white/25 py-2 text-sm font-semibold">Professional doorstep car care</p>
 
-          <h2 className="max-w-lg text-4xl font-bold leading-tight tracking-tight xl:text-5xl">
+          <p className="max-w-lg text-4xl font-bold leading-tight tracking-tight xl:text-5xl" aria-hidden="true">
             A cleaner car is only a few clicks away.
-          </h2>
+          </p>
 
           <p className="mt-5 max-w-lg text-base leading-7 text-green-100 xl:text-lg xl:leading-8">
             Book trusted car-wash professionals, choose your

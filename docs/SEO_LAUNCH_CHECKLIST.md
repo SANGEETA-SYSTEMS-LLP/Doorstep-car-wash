@@ -1,11 +1,11 @@
 # WashNow SEO launch checklist
 
-The public production URL is `https://doorstep-car-wash-gold.vercel.app/`.
+The canonical public production URL is `https://www.washcar.shop/`. The Vercel deployment URL is an infrastructure address and should redirect or canonicalize to this domain in the Vercel domain settings.
 
 ## Implemented in the project
 
 - `frontend/public/robots.txt` allows public pages, keeps account workspaces and sign-in flows out of crawling, and points to the sitemap.
-- `frontend/public/sitemap.xml` lists the homepage, Terms of Service, and Privacy Policy. These are the site's current indexable pages.
+- `frontend/public/sitemap.xml` lists the homepage, Terms of Service, Privacy Policy, and public car-wash guide. Keep customer, washer, supervisor, admin, sign-in, and other private routes out of the sitemap.
 - The homepage, Terms, and Privacy have route-specific titles, descriptions, canonicals, and Open Graph tags in their initial HTML; client-side navigation keeps these in sync. Account, authentication, and unknown routes are marked `noindex` after the app loads.
 - The homepage emits Organization and WebSite JSON-LD.
 - The homepage and legal pages use a single H1 with nested section headings. The homepage navigation links point to existing section IDs and legal routes.
@@ -17,9 +17,9 @@ The public pages are responsive and already use a viewport declaration and respo
 ## After deployment: Search Console
 
 1. Sign in to Google Search Console with an account that can manage the site.
-2. Add the URL-prefix property `https://doorstep-car-wash-gold.vercel.app/` and complete one of Google's offered ownership checks. The repository does not have Search Console account access, so ownership cannot be verified from code.
-3. Submit `https://doorstep-car-wash-gold.vercel.app/sitemap.xml`.
-4. Use URL Inspection on the homepage, Terms, and Privacy pages. Check Google's rendered page and request indexing where appropriate.
+2. Add the URL-prefix property `https://www.washcar.shop/` and complete one of Google's offered ownership checks. The repository does not have Search Console account access, so ownership cannot be verified from code.
+3. Submit `https://www.washcar.shop/sitemap.xml`.
+4. Use URL Inspection on the homepage, Terms, Privacy, and car-wash guide pages. Check Google's rendered page and request indexing where appropriate.
 5. Review Page Indexing, HTTPS, and Core Web Vitals reports after Google has collected enough data.
 
 ## Backlink plan

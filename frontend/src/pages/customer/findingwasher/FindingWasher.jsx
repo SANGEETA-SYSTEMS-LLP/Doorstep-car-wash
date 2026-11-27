@@ -105,7 +105,7 @@ function FindingWasher() {
       clearInterval(timer);
       supabase.removeChannel(channel);
     };
-  }, [booking.databaseBookingId]);
+  }, [booking.databaseBookingId, navigate, setWasher, updateStatus]);
 
   return (
     <div className="min-h-screen bg-slate-50">

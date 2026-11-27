@@ -23,11 +23,29 @@ function Offers() {
 
   useEffect(() => {
     let active = true;
-    getCustomerOffers()
-      .then(items => { if (active) setOffers(items); })
-      .catch(loadError => { if (active) setError(loadError.message || "Offers could not be loaded."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    const refresh = async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const items = await getCustomerOffers();
+        if (active) setOffers(items);
+      } catch (loadError) {
+        if (active) setError(loadError.message || "Offers could not be loaded.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void refresh();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, []);
 
   async function copyCode(offer) {
@@ -53,7 +71,7 @@ function Offers() {
 
       <section className="mt-7 flex items-center gap-4 border-y border-slate-300 bg-[#edf3f4] p-5">
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-green-900 text-white"><Gift size={22}/></span>
-        <div><h2 className="font-semibold text-slate-900">Available for your next wash</h2><p className="mt-1 text-sm text-slate-600">Offer eligibility is checked with your selected vehicle, package, and service date.</p></div>
+        <div><h2 className="font-semibold text-slate-900">Monthly packages only</h2><p className="mt-1 text-sm text-slate-600">Offers apply only when you book a monthly service package. They cannot be used for one-time washes.</p></div>
       </section>
 
       {error && <p role="alert" className="mt-5 border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
@@ -65,7 +83,7 @@ function Offers() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-md bg-slate-100 text-green-900">{index === 0 ? <Gift size={18}/> : <Percent size={18}/>}</span><h2 className="text-lg font-bold text-slate-900">{offer.title}</h2><span className="text-xs font-semibold text-green-800">Available</span></div>
             <p className="mt-2 text-sm leading-6 text-slate-600">{offer.description}</p>
-            <p className="mt-1 text-xs text-slate-500">{offer.terms}</p>
+            <p className="mt-1 text-xs text-slate-500">{offer.terms} · Monthly packages only</p>
             <div className="mt-3 inline-flex items-center gap-3 border border-dashed border-slate-300 px-3 py-2">
               <span className="font-mono text-sm font-bold tracking-wide text-slate-800">{offer.code}</span>
               <button type="button" onClick={() => copyCode(offer)} className="inline-flex items-center gap-1 text-sm font-semibold text-green-900 underline">{copied === offer.code ? <><Check size={15}/>Copied</> : <><Copy size={15}/>Copy code</>}</button>

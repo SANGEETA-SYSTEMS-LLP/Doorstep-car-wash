@@ -4,7 +4,7 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node --experimental-test-module-mocks --test tests/*.test.js",
+    "test": "node --disable-warning=ExperimentalWarning --experimental-test-module-mocks --test --test-concurrency=1 tests/*.test.js",
     "dev": "node --watch dev-server.js",
     "start": "node server.js"
   },

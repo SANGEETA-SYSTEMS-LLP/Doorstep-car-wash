@@ -23,6 +23,14 @@ export function normalizeAddress(item) {
  if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180||!displayName)throw new Error("No address found. Enter your address manually.");
  return {latitude,longitude,address:displayName,name:item.namedetails?.name||item.name||a.name||displayName,city:a.city||a.locality||a.town||a.village||a.municipality||"",state:a.state||"",postalCode:a.postcode||""};
 }
+function getCachedGeocode(base,endpoint,params,provider) {
+ const path=provider === "photon" ? endpoint === "search" ? "api/" : "reverse" : endpoint;
+ const url=new URL(path,base.href.replace(/\/$/,"")+"/");
+ const providerParams=provider === "nominatim" ? {...params,format:"jsonv2",addressdetails:1,namedetails:1} : params;
+ for(const [key,value] of Object.entries(providerParams))url.searchParams.set(key,value);
+ const hit=cache.get(url.href);
+ return hit && hit.until>Date.now() ? hit.data : null;
+}
 async function geocodeFrom(base,endpoint,params,provider) {
  const path=provider === "photon" ? endpoint === "search" ? "api/" : "reverse" : endpoint;
  const url=new URL(path,base.href.replace(/\/$/,"")+"/");
@@ -38,13 +46,16 @@ async function geocodeFrom(base,endpoint,params,provider) {
  cache.set(key,{data,until:Date.now()+86400000});return data;
 }
 async function geocode(endpoint,params) {
+ const configured=configuredProviderBase(process.env.GEOCODING_BASE_URL, "GEOCODING_BASE_URL");
+ const primary=configured || new URL(DEFAULT_GEOCODING_BASE_URL);
+ const provider=primary.hostname.includes("nominatim") ? "nominatim" : "photon";
+ const cached=getCachedGeocode(primary,endpoint,params,provider);
+ if(cached !== null)return Array.isArray(cached) ? cached : cached.features || [];
  if(pending || Date.now()<nextRequest)throw Object.assign(new Error("Please wait a moment and try the address lookup again."),{status:429});
  pending=true;nextRequest=Date.now()+1100;
  try {
-  const configured=configuredProviderBase(process.env.GEOCODING_BASE_URL, "GEOCODING_BASE_URL");
-  const primary=configured || new URL(DEFAULT_GEOCODING_BASE_URL);
   try {
-   const data=await geocodeFrom(primary,endpoint,params,primary.hostname.includes("nominatim")?"nominatim":"photon");
+   const data=await geocodeFrom(primary,endpoint,params,provider);
    return Array.isArray(data) ? data : data.features || [];
   } catch(primaryError) {
    if(configured)throw primaryError;

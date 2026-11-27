@@ -21,7 +21,7 @@ function HomeHero() {
       <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-16 sm:px-8 sm:py-20 lg:grid-cols-[1fr_.9fr] lg:gap-16 lg:px-10 lg:py-24">
         <div className="max-w-2xl">
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-green-800">Doorstep car wash · WashNow</p>
-          <h1 className="mt-5 text-4xl font-bold leading-[1.12] tracking-tight text-slate-950 sm:text-5xl lg:text-[3.6rem]">A clean car, on a day that works for you.</h1>
+          <h1 className="mt-5 text-4xl font-bold leading-[1.12] tracking-tight text-slate-950 sm:text-5xl lg:text-[3.6rem]"><span className="inline-block motion-safe:animate-[fade-up_700ms_ease-out_both]">Doorstep car wash, on a day that works for you.</span></h1>
           <p className="mt-6 max-w-xl text-base leading-8 text-slate-700 sm:text-lg">Choose a service location, vehicle and time. Follow the booking as a local supervisor assigns an available washer.</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link to={bookingPath} className="inline-flex min-h-12 items-center justify-center rounded-lg bg-green-800 px-6 py-3 text-sm font-semibold text-white hover:bg-green-900">Book a wash</Link>

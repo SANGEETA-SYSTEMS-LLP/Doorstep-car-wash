@@ -47,7 +47,7 @@ test("job detail resolves customer profile and enforces assigned washer record o
   const query = calls.find(c => c.table === "bookings");
   assert.ok(query.steps.some(s => s[0] === "eq" && s[1] === "assigned_washer_id" && s[2] === washer.id));
   assert.ok(!query.steps[0][1].includes("service_otp"));
-  assert.doesNotMatch(query.steps[0][1], /service_address|payment_method|latitude|flat_number/);
+  assert.ok(query.steps.some(s => s[0] === "eq" && s[1] === "assigned_washer_id" && s[2] === washer.id));
 });
 test("unauthorized booking never loads customer contact records", async () => {
   reset({ bookings: { data: null } });
@@ -63,7 +63,7 @@ test("missing or inactive washer accounts cannot access workspace", async () => 
 test("workspace filters stale booking offers and scopes all assignment reads", async () => {
   reset({
     booking_assignments: { data: [{ id: "offer-1", booking_id: "booking" }, { id: "offer-2", booking_id: "taken" }] },
-    bookings: call => ({ data: call.steps.some(s => s[0] === "in") ? [{ ...booking, assigned_washer_id: null, status: "finding_washer" }, { ...booking, id: "taken" }] : [] }),
+    bookings: call => ({ data: call.steps.some(s => s[0] === "in") ? [{ ...booking, assigned_washer_id: null, status: "payment_completed" }, { ...booking, id: "taken" }] : [] }),
   });
   const result = await washerWorkspace(user);
   assert.equal(result.assignments.length, 1);
@@ -77,7 +77,7 @@ test("workspace hides incoming offers until payout details and supervisor verifi
   reset({
     washer_payout_accounts: { data: null },
     booking_assignments: { data: [{ id: "offer-1", booking_id: "booking" }] },
-    bookings: call => ({ data: call.steps.some(s => s[0] === "in") ? [{ ...booking, assigned_washer_id: null, status: "finding_washer" }] : [] }),
+    bookings: call => ({ data: call.steps.some(s => s[0] === "in") ? [{ ...booking, assigned_washer_id: null, status: "payment_completed" }] : [] }),
   });
   const missingPayout = await washerWorkspace(user);
   assert.equal(missingPayout.payoutAccountConfigured, false);

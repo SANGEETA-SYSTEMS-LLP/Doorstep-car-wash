@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import BookingSteps from "../../../components/booking/BookingSteps";
@@ -14,11 +14,21 @@ function BookingReview() {
   const [offerCode, setOfferCode] = useState(booking.promoCode || "");
   const [offerError, setOfferError] = useState("");
   const [offerBusy, setOfferBusy] = useState(false);
+  const showOffers = booking.package?.billingPeriod === "monthly" || Boolean(booking.package?.washCount);
   const packagePrice = booking.package?.price || 0;
   const taxInclusive = isGstInclusivePackage(booking.package);
   const servicePrice = taxInclusive ? packagePrice * 100 / (100 + GST_RATE_PERCENT) : packagePrice;
   const offerDiscount = Number(booking.appliedOffer?.discountAmount || 0);
   const { discountAmount: discount, automaticDiscountAmount, offerDiscountAmount, taxAmount, totalAmount: total } = getCheckoutPriceBreakdown(packagePrice, offerDiscount, taxInclusive);
+
+  useEffect(() => {
+    if (showOffers) return;
+    if (booking.promoCode || booking.appliedOffer) {
+      updateBooking({ promoCode: null, appliedOffer: null });
+      setOfferCode("");
+    }
+    setOfferError("");
+  }, [showOffers, booking.promoCode, booking.appliedOffer, updateBooking]);
 
   const navigate = useNavigate();
 
@@ -27,6 +37,10 @@ function BookingReview() {
     setOfferError("");
     if (!booking.vehicle?.id || !booking.package?.id || !booking.schedule?.date?.iso) {
       setOfferError("Choose your vehicle, package, and service date before applying an offer.");
+      return;
+    }
+    if (booking.package.billingPeriod !== "monthly" && !booking.package.washCount) {
+      setOfferError("Offers are available only with monthly service packages.");
       return;
     }
     setOfferBusy(true);
@@ -88,6 +102,7 @@ function BookingReview() {
 
         <BookingReviewContent
           booking={booking}
+          showOffers={showOffers}
           servicePrice={servicePrice}
           discount={discount}
           automaticDiscountAmount={automaticDiscountAmount}

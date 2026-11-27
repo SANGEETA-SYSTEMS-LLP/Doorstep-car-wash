@@ -1,4 +1,4 @@
-import { supabaseAdmin } from "./paymentDependencies.js";
+import { supabaseAdmin, getRazorpay } from "./paymentDependencies.js";
 import { validateCapturedPayment } from "../../services/payments/paymentValidation.js";
 import { completeCapturedBookingPayment } from "../../services/payments/completeCapturedBookingPayment.js";
 import crypto from "node:crypto";
@@ -142,7 +142,9 @@ export async function razorpayWebhook(
         }
 
         if (payment) {
-          validateCapturedPayment(entity, payment, entity.id);
+          const razorpay = getRazorpay();
+          const razorpayOrder = await razorpay.orders.fetch(entity.order_id);
+          validateCapturedPayment(entity, payment, entity.id, razorpayOrder);
           const completion = await completeCapturedBookingPayment(payment, entity);
           if (completion.postPaymentError) {
             throw new Error("Post-payment work is incomplete; retry the captured-payment webhook.");

@@ -20,7 +20,7 @@ Location access needs HTTPS or localhost and browser permission. Washer tracking
 
 ## Password recovery
 
-In Vercel, set the frontend environment variable `VITE_SITE_URL` to the public production origin (for example, `https://doorstep-car-wash-gold.vercel.app`) and redeploy. In Supabase Authentication URL Configuration, set the Site URL to that production origin and add its `/reset-password` URL to the redirect allow list. Keep `http://localhost:5173/reset-password` in the allow list for local development. Recovery requests now explicitly target the configured production URL (with a production fallback); local development continues to use its current origin. Supabase will only honor redirect URLs included in its allow list. Configure production mail delivery and verify with a test account.
+In Vercel, set the frontend environment variable `VITE_SITE_URL` to the canonical production origin `https://www.washcar.shop` and redeploy. In Supabase Authentication URL Configuration, set the Site URL to that origin and add `https://www.washcar.shop/reset-password` to the redirect allow list. Keep `http://localhost:5173/reset-password` in the allow list for local development. Recovery requests now explicitly target the configured production URL (with a canonical-domain fallback); local development continues to use its current origin. Supabase will only honor redirect URLs included in its allow list. Configure production mail delivery and verify with a test account.
 
 ## Checks
 

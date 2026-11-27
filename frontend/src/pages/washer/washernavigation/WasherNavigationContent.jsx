@@ -5,9 +5,15 @@ import { coordinates } from "../../../services/locations/maps";
 import { ArrowLeft, Clock3, MapPin, UserRound } from "lucide-react";
 
 
-function WasherNavigationContent({ activeJob, navigate, jobId, handleArrived, currentLocation }) {
-  const route = useDrivingRoute(currentLocation, activeJob?.location);
-  const destination = coordinates(activeJob?.location);
+function WasherNavigationContent({ activeJob, savedWasherLocation, savedLocationLoaded, navigate, jobId, handleArrived, currentLocation }) {
+  const routeOrigin = currentLocation || (savedLocationLoaded ? savedWasherLocation : null);
+  const navigationDestination = activeJob?.location;
+  const route = useDrivingRoute(routeOrigin, navigationDestination);
+  const destination = coordinates(navigationDestination);
+  const savedServicePoint = coordinates(savedWasherLocation);
+  const liveServiceDistanceKm = currentLocation && savedServicePoint
+    ? distanceKm(currentLocation, savedServicePoint)
+    : null;
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
@@ -42,10 +48,20 @@ function WasherNavigationContent({ activeJob, navigate, jobId, handleArrived, cu
           {/* MAP */}
 
           <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white">
-            <ServiceMap location={activeJob?.location} washerLocation={currentLocation} path={route.path} className="h-[520px]" />
+            <ServiceMap
+              location={navigationDestination}
+              washerLocation={currentLocation || (savedLocationLoaded ? savedWasherLocation : null)}
+              points={currentLocation && savedServicePoint ? [{ ...savedWasherLocation, title: "Saved washer service pin", name: "Saved washer service pin" }] : undefined}
+              path={route.path}
+              className="h-[520px]"
+            />
             <div className="space-y-3 p-5">
               <p>Driving distance: {route.distance} km · ETA: {route.eta} min</p>
+              {!currentLocation && !savedLocationLoaded && <p role="status" className="text-xs text-amber-800">Waiting for washer GPS location…</p>}
+              {!currentLocation && savedLocationLoaded && <p role="status" className="text-xs text-amber-800">Live GPS unavailable. Using your saved washer location.</p>}
               {currentLocation?.accuracy != null && <p className="text-xs text-slate-500">Washer GPS accuracy: ±{Math.round(currentLocation.accuracy)} m</p>}
+              {currentLocation && <p className="text-xs text-slate-600">Route starts from live device GPS: {Number(currentLocation.latitude).toFixed(5)}, {Number(currentLocation.longitude).toFixed(5)}.</p>}
+              {liveServiceDistanceKm != null && liveServiceDistanceKm > 50 && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Your live GPS is {liveServiceDistanceKm.toFixed(0)} km from the saved washer service pin{savedWasherLocation.address ? ` (${savedWasherLocation.address})` : ""}. The route uses live GPS. If you are in Bhubaneswar, check this device's precise location settings; if the service pin is wrong, update it in Washer Profile → Location & address.</p>}
               {route.error && <p role="status" className="text-sm text-amber-800">{route.error}</p>}
               {destination ? <a className="inline-block rounded-xl bg-green-600 px-5 py-3 font-semibold text-white" target="_blank" rel="noreferrer" href={"https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(destination.lat + "," + destination.lng)}>Open Google Maps navigation</a> : <p role="alert">This booking is missing destination coordinates.</p>}
             </div>
@@ -125,3 +141,16 @@ function WasherNavigationContent({ activeJob, navigate, jobId, handleArrived, cu
 }
 
 export default WasherNavigationContent;
+
+function distanceKm(first, second) {
+  const radians = degrees => degrees * (Math.PI / 180);
+  const firstLatitude = first.latitude ?? first.lat;
+  const firstLongitude = first.longitude ?? first.lng;
+  const secondLatitude = second.latitude ?? second.lat;
+  const secondLongitude = second.longitude ?? second.lng;
+  const latitudeDelta = radians(secondLatitude - firstLatitude);
+  const longitudeDelta = radians(secondLongitude - firstLongitude);
+  const a = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(radians(firstLatitude)) * Math.cos(radians(secondLatitude)) * Math.sin(longitudeDelta / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}

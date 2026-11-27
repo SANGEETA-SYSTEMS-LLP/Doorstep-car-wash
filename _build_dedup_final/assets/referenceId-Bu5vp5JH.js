@@ -1,0 +1,1 @@
+function e(e,t){let n=String(t||``).replaceAll(`-`,``);return!/^[a-f0-9]{32}$/i.test(n)||![`CUS`,`WSH`].includes(e)?null:e+`-`+BigInt(`0x`+n).toString(36).toUpperCase().padStart(25,`0`)}export{e as t};

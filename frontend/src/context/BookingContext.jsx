@@ -1,7 +1,9 @@
 import {
   createContext,
   useContext,
+  useCallback,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -77,14 +79,14 @@ export function BookingProvider({ children }) {
     }
   }, [booking]);
 
-  const updateBooking = (data) => {
+  const updateBooking = useCallback((data) => {
     setBooking((previous) => ({
       ...previous,
       ...data,
     }));
-  };
+  }, []);
 
-  const updateAddress = (data) => {
+  const updateAddress = useCallback((data) => {
     setBooking((previous) => ({
       ...previous,
 
@@ -93,9 +95,9 @@ export function BookingProvider({ children }) {
         ...data,
       },
     }));
-  };
+  }, []);
 
-  const updateSchedule = (data) => {
+  const updateSchedule = useCallback((data) => {
     setBooking((previous) => ({
       ...previous,
 
@@ -104,42 +106,42 @@ export function BookingProvider({ children }) {
         ...data,
       },
     }));
-  };
+  }, []);
 
-  const setWasher = (washer) => {
+  const setWasher = useCallback((washer) => {
     setBooking((previous) => ({
       ...previous,
       washer,
     }));
-  };
+  }, []);
 
-  const updateStatus = (status) => {
+  const updateStatus = useCallback((status) => {
     setBooking((previous) => ({
       ...previous,
       status,
     }));
-  };
+  }, []);
 
-  const resetBooking = () => {
+  const resetBooking = useCallback(() => {
     setBooking(initialBooking);
 
     localStorage.removeItem(
       "carWashBooking"
     );
-  };
+  }, []);
+
+  const value = useMemo(() => ({
+    booking,
+    updateBooking,
+    updateAddress,
+    updateSchedule,
+    setWasher,
+    updateStatus,
+    resetBooking,
+  }), [booking, updateBooking, updateAddress, updateSchedule, setWasher, updateStatus, resetBooking]);
 
   return (
-    <BookingContext.Provider
-      value={{
-        booking,
-        updateBooking,
-        updateAddress,
-        updateSchedule,
-        setWasher,
-        updateStatus,
-        resetBooking,
-      }}
-    >
+    <BookingContext.Provider value={value}>
       {children}
     </BookingContext.Provider>
   );

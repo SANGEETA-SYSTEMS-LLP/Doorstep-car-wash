@@ -1,5 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { captureConsole } from "./helpers/captureConsole.js";
 let created = [], deleted = [], fail = false;
 const id = "22222222-2222-4222-8222-222222222222";
 mock.module("../src/config/supabase.js", { namedExports: { supabaseAdmin: {
@@ -19,7 +20,16 @@ const { addSupervisorWasher } = await import("../src/controllers/supervisor/supe
 const body = { name: "Washer One", password: "Test-password-1234", phone: "9876543210", email: "washer@example.com", location: { address: "Bhubaneswar Odisha 751001", latitude: 20.27, longitude: 85.84 } };
 async function invoke(value = body, role = "supervisor") {
   const res = { status(code) { this.code = code; return this; }, json(data) { this.body = data; return this; } };
-  await addSupervisorWasher({ body: value, profile: { role }, user: { id: "supervisor" } }, res);
+  await addSupervisorWasher({
+    body: value,
+    profile: { role },
+    user: { id: "supervisor" },
+    supervisorArea: {
+      address: "Bhubaneswar Odisha 751001",
+      latitude: 20.27,
+      longitude: 85.84,
+    },
+  }, res);
   return res;
 }
 test("supervisor creates a pending washer and receives a generated ID without exposing a password", async () => {
@@ -40,8 +50,10 @@ test("invalid coordinates and unauthorized roles cannot create accounts", async 
 });
 test("failed provisioning cleans up only the newly created account", async () => {
   fail = true;
-  assert.equal((await invoke()).code, 500);
+  const { result, entries } = await captureConsole(invoke);
+  assert.equal(result.code, 500);
   assert.deepEqual(deleted, [id]);
+  assert.ok(entries.some(entry => entry.level === "error" && entry.args[0] === "Create supervisor washer failed"));
   fail = false;
 });
 
@@ -50,6 +62,6 @@ test("missing, short and oversized passwords are rejected before account creatio
   for (const password of [undefined, "short", "x".repeat(129)]) {
     assert.equal((await invoke({ ...body, password })).code, 400);
   }
-  assert.equal((await invoke({ ...body, password: "shortpass" })).code, 400);
+  assert.equal((await invoke({ ...body, password: "1234567" })).code, 400);
   assert.equal(created.length, before);
 });

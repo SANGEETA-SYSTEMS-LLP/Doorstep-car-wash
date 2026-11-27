@@ -17,6 +17,7 @@ function SelectPackage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(booking.package?.id || "");
+  const [offerNotice, setOfferNotice] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -79,10 +80,22 @@ function SelectPackage() {
 
     setError("");
     setChecking(true);
+    const isMonthlyPackage = Boolean(selectedPackage.plan_washes || selectedPackage.virtual_monthly_plan);
     try {
-      selectedPackage = await validateBookingPackage(selectedPackage.id, booking.vehicle.id);
+      selectedPackage = isMonthlyPackage
+        ? selectedPackage
+        : await validateBookingPackage(selectedPackage.id, booking.vehicle.id);
     } catch (err) { setError(err.message); setChecking(false); return; }
     setChecking(false);
+
+    let promoCode = booking.promoCode;
+    if (promoCode && !isMonthlyPackage) {
+      promoCode = null;
+      updateBooking({ promoCode: null, appliedOffer: null });
+      setOfferNotice("Offers are available only with monthly service packages. Your selected one-time wash has no offer applied.");
+    } else {
+      setOfferNotice("");
+    }
 
     updateBooking({
       databaseBookingId: null, bookingId: null,
@@ -94,8 +107,10 @@ function SelectPackage() {
         duration: selectedPackage.duration_minutes,
         vehicleType: selectedPackage.vehicle_type,
         washCount: Number(selectedPackage.plan_washes || 0) || null,
-        billingPeriod: selectedPackage.plan_washes ? "monthly" : null,
+        billingPeriod: isMonthlyPackage ? "monthly" : null,
       },
+      promoCode,
+      appliedOffer: null,
     });
 
     navigate("/customer/select-schedule");
@@ -104,7 +119,7 @@ function SelectPackage() {
   const handleContinue = () => continueWithPackage(packages.find(pkg => pkg.id === selected));
 
   return (
-    <SelectPackageContent booking={booking} packages={packages} monthlyPackages={monthlyPackages} monthlyLoading={monthlyLoading} monthlyError={monthlyError} loading={loading} checking={checking} error={error} navigate={navigate} selected={selected} setSelected={setSelected} handleContinue={handleContinue} handleMonthlyContinue={continueWithPackage} />
+    <><SelectPackageContent booking={booking} packages={packages} monthlyPackages={monthlyPackages} monthlyLoading={monthlyLoading} monthlyError={monthlyError} loading={loading} checking={checking} error={error} navigate={navigate} selected={selected} setSelected={setSelected} handleContinue={handleContinue} handleMonthlyContinue={continueWithPackage} />{offerNotice && <p role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shadow-lg">{offerNotice}</p>}</>
   );
 }
 

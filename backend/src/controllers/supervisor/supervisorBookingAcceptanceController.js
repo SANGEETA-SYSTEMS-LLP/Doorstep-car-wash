@@ -8,7 +8,7 @@ export async function acceptSupervisorBooking(req, res) {
   try {
     if (req.profile?.role === "supervisor") {
       const { data: booking, error: areaError } = await supabaseAdmin.from("bookings")
-        .select("id,latitude,longitude").eq("id", bookingId).maybeSingle();
+        .select("id,latitude,longitude,service_address").eq("id", bookingId).maybeSingle();
       if (areaError) throw areaError;
       if (!booking || !isWithinSupervisorArea(booking, req.supervisorArea)) return res.status(404).json({ message: "Booking not found in your service area." });
     }

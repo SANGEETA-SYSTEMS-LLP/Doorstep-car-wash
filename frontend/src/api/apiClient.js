@@ -88,12 +88,10 @@ export async function apiRequest(
     });
   }
   let data = null;
-
-  try {
-    data =
-      await response.json();
-  } catch {
-    data = null;
+  if (options.responseType === "text") {
+    data = await response.text();
+  } else {
+    try { data = await response.json(); } catch { data = null; }
   }
 
   if (!response.ok) {

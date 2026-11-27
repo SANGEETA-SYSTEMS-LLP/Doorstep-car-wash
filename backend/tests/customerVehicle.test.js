@@ -5,7 +5,7 @@ mock.module("../src/config/supabase.js", { namedExports: { supabaseAdmin: { from
   const call = { table, steps: [] }; calls.push(call);
   const result = results.shift();
   const query = { then: resolve => Promise.resolve(result).then(resolve) };
-  for (const name of ["select", "eq", "maybeSingle", "single", "insert", "delete"]) {
+  for (const name of ["select", "eq", "maybeSingle", "single", "insert", "update", "delete"]) {
     query[name] = (...args) => { call.steps.push([name, ...args]); return query; };
   }
   return query;
@@ -46,11 +46,33 @@ test("vehicle creation rejects unsupported and invalid fields", async () => {
   }
 });
 test("vehicle deletion is scoped to the owner and reports missing vehicles", async () => {
-  assert.equal((await run(remove)).error, undefined);
+  const result = await run(remove, body, [
+    { data: { id: "owned-customer" } },
+    { data: { id } },
+  ]);
+
+  assert.equal(result.error, undefined);
+  assert.ok(calls[1].steps.some(s => s[0] === "update" && s[1].is_active === false && s[1].is_default === false));
   assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "customer_id" && s[2] === "owned-customer"));
-  assert.equal((await run(remove, body, [{ data: { id: "owner" } }, { data: null }])).error.status, 404);
+  assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "is_active" && s[2] === true));
+
+  const missing = await run(remove, body, [
+    { data: { id: "owned-customer" } },
+    { data: null },
+  ]);
+  assert.equal(missing.error.status, 404);
 });
-test("duplicates and vehicles linked to bookings return useful conflict errors", async () => {
-  assert.equal((await run(create, body, [{ data: { id: "owner" } }, { error: { code: "23505" } }])).error.status, 409);
-  assert.equal((await run(remove, body, [{ data: { id: "owner" } }, { error: { code: "23503" } }])).error.status, 409);
+test("duplicate vehicle registrations return conflict errors and linked vehicles are preserved", async () => {
+  const duplicate = await run(create, body, [
+    { data: { id: "owned-customer" } },
+    { error: { code: "23505" } },
+  ]);
+  assert.equal(duplicate.error.status, 409);
+
+  const linkedVehicle = await run(remove, body, [
+    { data: { id: "owned-customer" } },
+    { data: { id } },
+  ]);
+  assert.equal(linkedVehicle.error, undefined);
+  assert.ok(calls[1].steps.some(s => s[0] === "update" && s[1].is_active === false));
 });

@@ -5,8 +5,16 @@ let fixtures = {};
 const db = { from(table) {
   const call = { table, steps: [] }; calls.push(call);
   const query = {};
-  for (const method of ["select", "eq", "in", "single", "maybeSingle", "update", "order", "range", "limit", "gte", "lt"]) query[method] = (...args) => { call.steps.push([method, ...args]); return query; };
-  query.then = (resolve, reject) => Promise.resolve(fixtures[table] || { data: null }).then(resolve, reject);
+  for (const method of ["select", "eq", "in", "is", "not", "single", "maybeSingle", "update", "order", "range", "limit", "gte", "lt"]) query[method] = (...args) => { call.steps.push([method, ...args]); return query; };
+  query.then = (resolve, reject) => {
+    const fixture = fixtures[table] || { data: null };
+    let data = fixture.data;
+    // Expiry-service lookups are separate from booking history. Fixtures in
+    // these tests represent history rows and are not stale-expiry candidates.
+    if (table === "bookings" && call.steps.some(step => step[0] === "lt" && step[1] === "created_at")) data = [];
+    if (table === "bookings" && call.steps.some(step => step[0] === "eq" && step[1] === "status" && step[2] === "expired")) data = [];
+    return Promise.resolve({ ...fixture, data }).then(resolve, reject);
+  };
   return query;
 } };
 mock.module("../src/config/supabase.js", { namedExports: { supabaseAdmin: db } });
@@ -86,10 +94,11 @@ test("customer bookings do not depend on optional payment_method schema", async 
  };
  const response = await run(getMyBookings);
  assert.equal(response.error, undefined);
- assert.deepEqual(response.result.bookings, [{id: "booking-1", status: "pending", washer: null}]);
+ assert.deepEqual(response.result.bookings, [{id: "booking-1", status: "pending", washer: null, payment: null, cancellation: null}]);
  assert.ok(calls[0].steps.some(s => s[0] === "eq" && s[1] === "user_id" && s[2] === "own-user"));
- assert.ok(calls[1].steps.some(s => s[0] === "eq" && s[1] === "customer_id" && s[2] === "owned-customer"));
- const selectedColumns = calls[1].steps.find(s => s[0] === "select")[1];
+ const bookingQuery = calls.find(call => call.table === "bookings" && call.steps.some(step => step[0] === "select" && String(step[1]).includes("booking_number")));
+ assert.ok(bookingQuery.steps.some(s => s[0] === "eq" && s[1] === "customer_id" && s[2] === "owned-customer"));
+ const selectedColumns = bookingQuery.steps.find(s => s[0] === "select")[1];
  assert.doesNotMatch(selectedColumns, /payment_method/);
 
  fixtures = {customers: {data: null}};
@@ -111,6 +120,8 @@ test("customer booking list contains only public contact details for its assigne
   rating: 4.8, totalJobs: 12, status: "busy",
  });
  assert.doesNotMatch(JSON.stringify(response.result), /private@example.com|washer-user/);
- assert.ok(calls[2].steps.some(step => step[0] === "in" && step[1] === "id"));
- assert.ok(calls[3].steps.some(step => step[0] === "in" && step[1] === "id"));
+ const washerQuery = calls.find(call => call.table === "washers");
+ const profileQuery = calls.find(call => call.table === "profiles");
+ assert.ok(washerQuery.steps.some(step => step[0] === "in" && step[1] === "id"));
+ assert.ok(profileQuery.steps.some(step => step[0] === "in" && step[1] === "id"));
 });

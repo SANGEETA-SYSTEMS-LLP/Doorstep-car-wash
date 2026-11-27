@@ -41,7 +41,7 @@ function TrackBooking() {
             navigate("/customer/service-completed", { replace: true });
           }
         }
-      } catch (err) { if (!cancelled) setContactError("Unable to refresh washer contact details. Retrying shortly."); }
+      } catch { if (!cancelled) setContactError("Unable to refresh washer contact details. Retrying shortly."); }
       finally { pending = false; }
     };
     refreshContact();
@@ -50,7 +50,7 @@ function TrackBooking() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [booking.databaseBookingId]);
+  }, [booking.databaseBookingId, navigate, setWasher, updateStatus]);
 
   useEffect(() => {
     const bookingId = booking.databaseBookingId;

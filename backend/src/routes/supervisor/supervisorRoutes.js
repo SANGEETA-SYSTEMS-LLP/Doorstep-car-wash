@@ -1,6 +1,7 @@
 import { addSupervisorWasher, linkSupervisorWasher } from "../../controllers/supervisor/supervisorWasherController.js";
 import { listWasherReviews, verifyWasher } from "../../controllers/supervisor/supervisorWasherReviewController.js";
 import { getSupervisorWasherRoster } from "../../controllers/supervisor/supervisorWasherRosterController.js";
+import { getMySupervisorEarnings } from "../../controllers/supervisor/supervisorEarningsController.js";
 import { acceptSupervisorBooking } from "../../controllers/supervisor/supervisorController.js";
 import { getOperations } from "../../controllers/operations/operationsController.js";
 import express from "express";
@@ -46,6 +47,8 @@ router.get(
   "/dashboard",
   getSupervisorDashboard
 );
+
+router.get("/earnings", allowRoles("supervisor"), getMySupervisorEarnings);
 
 router.get(
   "/active-jobs",

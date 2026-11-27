@@ -1,4 +1,4 @@
-const PRODUCTION_SITE_URL = "https://doorstep-car-wash-gold.vercel.app";
+const PRODUCTION_SITE_URL = "https://www.washcar.shop";
 
 export function getPasswordResetRedirectUrl() {
   const siteUrl = import.meta.env.VITE_SITE_URL ||

@@ -2,6 +2,47 @@ import { supabaseAdmin } from "../../config/supabase.js";
 import { calculateDistanceKm } from "../../utils/distance.js";
 import { SUPERVISOR_SERVICE_RADIUS_KM } from "../supervisor/supervisorServiceArea.js";
 
+export function postalCodeFromAddress(value) {
+  const source = value && typeof value === "object"
+    ? [value.address, value.postalCode, value.postal_code].filter(Boolean).join(" ")
+    : value;
+  return String(source || "").match(/\b(\d{6})\b/)?.[1] || null;
+}
+
+export async function getPostalCodeCoverage(postalCode) {
+  const pin = String(postalCode || "").trim();
+  if (!/^\d{6}$/.test(pin)) return { available: false, hasSupervisor: false, hasWasher: false, reason: "Enter a valid six-digit PIN code to check service availability." };
+
+  const { data: profiles, error: profileError } = await supabaseAdmin.from("profiles")
+    .select("id").eq("role", "supervisor").eq("is_active", true);
+  if (profileError) throw profileError;
+  const supervisorIds = (profiles || []).map(profile => profile.id);
+  if (!supervisorIds.length) return { available: false, hasSupervisor: false, hasWasher: false, postalCode: pin };
+
+  const { data: areas, error: areaError } = await supabaseAdmin.from("supervisor_service_areas")
+    .select("supervisor_id,address").in("supervisor_id", supervisorIds);
+  if (areaError) throw areaError;
+  const matchingSupervisorIds = new Set((areas || [])
+    .filter(area => postalCodeFromAddress(area.address) === pin)
+    .map(area => area.supervisor_id));
+  if (!matchingSupervisorIds.size) return { available: false, hasSupervisor: false, hasWasher: false, postalCode: pin };
+
+  const { data: washers, error: washerError } = await supabaseAdmin.from("washers")
+    .select("id,supervisor_id,current_address,is_active,is_verified")
+    .in("supervisor_id", [...matchingSupervisorIds])
+    .eq("is_active", true).eq("is_verified", true);
+  if (washerError) throw washerError;
+  const hasWasher = (washers || []).some(washer => postalCodeFromAddress(washer.current_address) === pin);
+  return {
+    available: hasWasher,
+    hasSupervisor: true,
+    hasWasher,
+    postalCode: pin,
+    mode: "postal_code",
+    reason: hasWasher ? null : `No verified washer linked to a supervisor is currently configured for PIN code ${pin}.`,
+  };
+}
+
 export function findCoverage(latitude, longitude, societies, zones) {
   const validLocation = calculateDistanceKm(latitude, longitude, latitude, longitude) !== null;
   const containing = (items, radiusKey) => items
@@ -17,7 +58,8 @@ export function findCoverage(latitude, longitude, societies, zones) {
   return { available: validLocation, mode: "all_locations", society, zone };
 }
 
-export async function getCoverage(latitude, longitude) {
+export async function getCoverage(latitude, longitude, postalCode) {
+  if (postalCode != null) return getPostalCodeCoverage(postalCode);
   async function load(table) {
     const rows = [];
     for (let offset = 0; ; offset += 1000) {

@@ -3,8 +3,7 @@ const SupervisorWasherDirectory = lazy(() => import("../pages/supervisor/washers
 const AddWasher = lazy(() => import("../pages/supervisor/washers/AddWasher"));
 const WasherReviews = lazy(() => import("../pages/supervisor/washers/WasherReviews"));
 const SupportDashboard = lazy(() => import("../pages/support/SupportDashboard"));
-const AccountantDashboard = lazy(() => import("../pages/finance/accounting/AccountantDashboard"));
-const FinanceOperations = lazy(() => import("../pages/finance/operations/FinanceOperations"));
+const ManualPayouts = lazy(() => import("../pages/finance/operations/ManualPayouts"));
 const Reports = lazy(() => import("../pages/finance/reports/Reports"));
 const Invoice = lazy(() => import("../pages/finance/invoices/Invoice"));
 const OperationsMap = lazy(() => import("../pages/supervisor/operations/OperationsMap"));
@@ -14,8 +13,10 @@ import { apiRequest } from "../api/apiClient";
 import RouteMetadata from "./RouteMetadata";
 import ProtectedRoute from "./ProtectedRoute";
 import RoleRoute from "./RoleRoute";
+import { useAuth } from "../context/AuthContext";
 const DashboardRedirect = lazy(() => import("../pages/public/DashboardRedirect"));
 const Home = lazy(() => import("../pages/public/home/Home"));
+const CarWashGuidePage = lazy(() => import("../pages/public/home/CarWashGuidePage"));
 const Login = lazy(() => import("../pages/public/login/Login"));
 const Register = lazy(() => import("../pages/public/register/Register"));
 const ForgotPassword = lazy(() => import("../pages/public/forgotpassword/ForgotPassword"));
@@ -61,7 +62,6 @@ const SupervisorJobDetails = lazy(() => import("../pages/supervisor/jobs/Supervi
 const SupervisorProfile = lazy(() => import("../pages/supervisor/profile/SupervisorProfile"));
 const StaffConsoleLayout = lazy(() => import("../components/layout/StaffConsoleLayout"));
 const SubAdminLayout = lazy(() => import("../components/layout/SubAdminLayout"));
-const AccountantLayout = lazy(() => import("../components/layout/AccountantLayout"));
 const AdminDashboard = lazy(() => import("../pages/admin/dashboard/AdminDashboard"));
 const AdminRoleDashboard = lazy(() => import("../pages/admin/dashboard/AdminRoleDashboard"));
 const ResourcePage = lazy(() => import("../pages/admin/resources/ResourcePage"));
@@ -70,12 +70,32 @@ let lastReportedPagePath = null;
 function LegacyAccountantRedirect() {
   const {resource} = useParams();
   const {search, hash} = useLocation();
-  const path = ["payments","earnings","settlements","finance","reports","invoices"].includes(resource) ? "/" + resource : "";
-  return <Navigate to={"/accountant" + path + search + hash} replace />;
+  const {profile, loading} = useAuth();
+  if (loading) return <RouteLoading />;
+  if (!profile) return <Navigate to="/login" replace />;
+  if (profile.role === "supervisor") return <Navigate to="/supervisor" replace />;
+  const base = profile.role === "sub_admin" ? "/sub-admin" : "/admin";
+  const path = ["payments","earnings","settlements","finance","reports","invoices"].includes(resource) ? resource : "payments";
+  return <Navigate to={base + "/" + path + search + hash} replace />;
 }
 function LegacyAccountantHomeRedirect() {
   const {search, hash} = useLocation();
-  return <Navigate to={"/accountant" + search + hash} replace />;
+  const {profile, loading} = useAuth();
+  if (loading) return <RouteLoading />;
+  if (!profile) return <Navigate to="/login" replace />;
+  if (profile.role === "supervisor") return <Navigate to="/supervisor" replace />;
+  const base = profile.role === "sub_admin" ? "/sub-admin" : "/admin";
+  return <Navigate to={base + "/payments" + search + hash} replace />;
+}
+
+function AdminFinanceResource({ resource }) {
+  const {profile} = useAuth();
+  return <ResourcePage base={profile?.role === "accountant" ? "accountant" : "admin"} resource={resource} />;
+}
+
+function AdminFinanceHome() {
+  const {profile} = useAuth();
+  return profile?.role === "accountant" ? <Navigate to="/admin/payments" replace /> : <AdminDashboard />;
 }
 
 function RouteLoading() {
@@ -111,6 +131,7 @@ function AppRoutes() {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/terms" element={<LegalPage />} />
       <Route path="/privacy" element={<LegalPage />} />
+      <Route path="/car-wash-guide" element={<CarWashGuidePage />} />
       {/* PUBLIC */}
 
       <Route path="/" element={<Home />} />
@@ -343,46 +364,42 @@ function AppRoutes() {
         path="/admin"
         element={
           <ProtectedRoute>
-            <RoleRoute allowedRoles={["super_admin"]} allowedEmail="ssadmin@sangeetasystems.com">
+            <RoleRoute allowedRoles={["super_admin", "accountant"]}>
               <StaffConsoleLayout />
             </RoleRoute>
           </ProtectedRoute>
         }
       >
-        <Route index element={<AdminDashboard />} />
-        <Route path="support" element={<SupportDashboard />} />
-        <Route path="operations" element={<OperationsMap />} />
-        <Route path="accountant" element={<AccountantDashboard />} />
+        <Route index element={<AdminFinanceHome />} />
+        <Route path="support" element={<RoleRoute allowedRoles={["super_admin"]}><SupportDashboard /></RoleRoute>} />
+        <Route path="operations" element={<RoleRoute allowedRoles={["super_admin"]}><OperationsMap /></RoleRoute>} />
+        <Route path="accountant" element={<Navigate to="/admin/payments" replace />} />
         <Route path="super-admin" element={<Navigate to="/admin" replace />} />
-        <Route path="sub-admin" element={<AdminRoleDashboard />} />
-        <Route path="finance" element={<RoleRoute allowedRoles={["super_admin"]}><FinanceOperations /></RoleRoute>} />
-        <Route path="settlements" element={<Navigate to="/admin/finance" replace />} />
-        <Route path="reports" element={<Reports />} />
-        <Route path="invoices" element={<Invoice />} />
-        <Route path="earnings" element={<Navigate to="/admin/washers" replace />} />
-        <Route path=":resource" element={<ResourcePage />} />
+        <Route path="sub-admin" element={<RoleRoute allowedRoles={["super_admin"]}><AdminRoleDashboard /></RoleRoute>} />
+        <Route path="finance" element={<Navigate to="/admin/payouts" replace />} />
+        <Route path="payouts" element={<RoleRoute allowedRoles={["super_admin", "accountant"]}><ManualPayouts /></RoleRoute>} />
+        <Route path="payout-history" element={<RoleRoute allowedRoles={["super_admin", "accountant"]}><ManualPayouts historyOnly /></RoleRoute>} />
+        <Route path="settlements" element={<AdminFinanceResource resource="settlements" />} />
+        <Route path="reports" element={<RoleRoute allowedRoles={["super_admin", "accountant"]}><Reports /></RoleRoute>} />
+        <Route path="invoices" element={<RoleRoute allowedRoles={["super_admin", "accountant"]}><Invoice /></RoleRoute>} />
+        <Route path="earnings" element={<AdminFinanceResource resource="earnings" />} />
+        <Route path="payments" element={<AdminFinanceResource resource="payments" />} />
+        <Route path=":resource" element={<RoleRoute allowedRoles={["super_admin"]}><ResourcePage /></RoleRoute>} />
       </Route>
 
       <Route path="/sub-admin" element={<ProtectedRoute><RoleRoute allowedRoles={["sub_admin"]}><SubAdminLayout /></RoleRoute></ProtectedRoute>}>
         <Route index element={<AdminRoleDashboard base="/sub-admin" />} />
         <Route path="support" element={<SupportDashboard />} />
         <Route path="operations" element={<OperationsMap />} />
-        <Route path="accountant" element={<AccountantDashboard base="/sub-admin" />} />
+        <Route path="accountant" element={<Navigate to="/sub-admin/payments" replace />} />
         <Route path="reports" element={<Reports />} />
         <Route path="invoices" element={<Invoice />} />
-        <Route path="earnings" element={<Navigate to="/sub-admin/washers" replace />} />
+        <Route path="earnings" element={<ResourcePage base="admin" resource="earnings" />} />
         <Route path=":resource" element={<ResourcePage base="admin" />} />
       </Route>
 
-      <Route path="/accountant" element={<ProtectedRoute><RoleRoute allowedRoles={["accountant", "supervisor", "sub_admin", "super_admin"]}><AccountantLayout /></RoleRoute></ProtectedRoute>}>
-        <Route index element={<AccountantDashboard base="/accountant" />} />
-        <Route path="payments" element={<ResourcePage base="accountant" resource="payments" />} />
-        <Route path="earnings" element={<ResourcePage base="accountant" resource="earnings" />} />
-        <Route path="settlements" element={<ResourcePage base="accountant" resource="settlements" />} />
-        <Route path="finance" element={<RoleRoute allowedRoles={["accountant", "super_admin"]}><FinanceOperations /></RoleRoute>} />
-        <Route path="reports" element={<RoleRoute allowedRoles={["accountant", "sub_admin", "super_admin"]}><Reports /></RoleRoute>} />
-        <Route path="invoices" element={<RoleRoute allowedRoles={["accountant", "sub_admin", "super_admin"]}><Invoice /></RoleRoute>} />
-      </Route>
+      <Route path="/accountant" element={<LegacyAccountantHomeRedirect />} />
+      <Route path="/accountant/:resource" element={<LegacyAccountantRedirect />} />
       <Route path="/supervisor/accountant" element={<LegacyAccountantHomeRedirect />} />
       <Route path="/supervisor/accountant/:resource" element={<LegacyAccountantRedirect />} />
 

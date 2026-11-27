@@ -11,6 +11,7 @@ const supabaseAdmin = {
     const query = {
       select() { return query; },
       eq(...filter) { call.filters.push(filter); return query; },
+      is(...filter) { call.filters.push(filter); return query; },
       maybeSingle() {
         const rows = fixtures[table] || [];
         const row = rows.find((candidate) =>
@@ -47,6 +48,7 @@ function reset(owned = true) {
         package_id: "package-record",
         assigned_washer_id: washerId,
         status: "washer_assigned",
+        customer_hidden_at: null,
         service_otp_hash: "must-not-be-returned",
         service_otp_expires_at: "2026-10-14T09:00:00.000Z",
       }]

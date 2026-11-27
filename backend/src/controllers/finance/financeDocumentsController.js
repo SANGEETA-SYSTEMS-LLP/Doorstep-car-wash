@@ -25,9 +25,10 @@ async function readAllOptional(table, fields, column, range) {
 export async function getReport(req,res,next) {
  try {
   const range = reportRange(req.query.from,req.query.to);
-  const [payments,operations,bookings,cancellations] = await Promise.all([
+  const [payments,operations,manualPayouts,bookings,cancellations] = await Promise.all([
     readAll("payments","id,booking_id,amount,status,payment_method,paid_at","paid_at",range),
     readAll("finance_operations","id,kind,amount_paise,status,created_at,processed_at","processed_at",range),
+    readAllOptional("payout_transactions","id,amount,status,payment_date","payment_date",range),
     readAll("bookings","id,booking_number,status,total_amount,created_at","created_at",range),
     readAllOptional("booking_cancellations","id,booking_id,payment_id,refund_amount_paise,status,provider_refund_id,updated_at","updated_at",range),
   ]);
@@ -35,7 +36,10 @@ export async function getReport(req,res,next) {
   const sumKind = kind => operations.filter(p=>p.kind===kind && p.status==="processed").reduce((sum,p)=>sum+Number(p.amount_paise),0);
   const cancellationRefunds = cancellations.filter(row => row.status === "refund_processed")
     .reduce((sum,row) => sum + Number(row.refund_amount_paise || 0),0);
-  res.json({ range, currency:"INR", receivedPaise:received, refundedPaise:sumKind("refund") + cancellationRefunds, paidOutPaise:sumKind("payout"), bookings, payments, operations, cancellations });
+  const partnerPayouts = manualPayouts.filter(transaction => transaction.status === "successful")
+    .reduce((sum, transaction) => sum + Math.round(Number(transaction.amount || 0) * 100), 0);
+  res.json({ range, currency:"INR", receivedPaise:received, refundedPaise:sumKind("refund") + cancellationRefunds,
+    paidOutPaise:partnerPayouts, bookings, payments, operations: operations.filter(operation => operation.kind === "refund"), cancellations });
  } catch(error) {next(error);}
 }
 export async function getInvoice(req,res,next) {

@@ -15,7 +15,7 @@ export default function ServiceMap({location, washerLocation, onSelect, path, po
  useEffect(()=>{
   if(!map.current)return;
   const group=L.layerGroup().addTo(map.current), positions=[];
-  for(const [value,title,color] of [[location,"Service location","#26704c"],[washerLocation,"Washer location","#26704c"],...(points || []).map(point=>[point,point.title,"#26704c"])]) {
+  for(const [value,title,color] of [[location,"Customer service location","#26704c"],[washerLocation,"Live washer location","#2563eb"],...(points || []).map(point=>[point,point.title,"#d97706"])]) {
    const p=coordinates(value); if(!p)continue;
    positions.push([p.lat,p.lng]);
    const label=document.createElement("span");label.textContent=value.name || title || "Location";

@@ -75,10 +75,10 @@ export default function SupervisorServiceArea() {
     <div className="mb-5">
       <p className="text-xs font-bold uppercase tracking-[0.16em] text-green-700">Required for operations</p>
       <h2 className="mt-2 text-xl font-bold text-slate-950">Your service area</h2>
-      <p className="mt-2 text-sm leading-6 text-slate-600">Save your work address and map pin. You will receive booking and washer verification details within 7 km of this location.</p>
+      <p className="mt-2 text-sm leading-6 text-slate-600">Include your six-digit PIN code in the saved address. Customers can book anywhere in your PIN code when a verified washer linked to you serves the same PIN code.</p>
     </div>
     {routeLocation.state?.areaSetupRequired && <p role="status" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Save your service address and map pin to unlock the supervisor workspace.</p>}
-    {loadError && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{loadError} Apply <code>backend/database/add_supervisor_service_areas.sql</code> in Supabase if the location service is not configured.</p>}
+    {loadError && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{loadError} If the service area table is missing, apply <code>supabase/migrations/20261016150000_carwash_payment_and_supervisor_assignment.sql</code> in Supabase.</p>}
     <form onSubmit={save} className="space-y-4">
       <fieldset disabled={busy} className="space-y-4">
         <AddressSearch disabled={busy} onSelect={(point, result) => selectAddress(point, result)} onError={message => setError(message)} />

@@ -3,12 +3,12 @@ import useApi from "../../../hooks/useApi";
 import { apiRequest } from "../../../api/apiClient";
 import ServiceMap from "../../../components/map/ServiceMap";
 import AddressSearch from "../../../components/map/AddressSearch";
-import { currentPosition } from "../../../services/locations/maps";
+import { currentPosition, reverseGeocode } from "../../../services/locations/maps";
 export default function WasherLocation() {
   const {data,error,loading,refresh}=useApi("/account/washer-location");
   return <section className="mt-6 rounded-3xl border bg-white p-6">
     <h2 className="text-xl font-bold">Location & address</h2>
-    <p className="mt-2 text-sm text-slate-600">Set your starting location so customers can find nearby washers. When you go online, live location updates replace this map position. Your full address is not shown in nearby search.</p>
+    <p className="mt-2 text-sm text-slate-600">Set your service address and map pin in the same place. When you go online, navigation uses your device's live GPS; your full address is not shown in nearby search.</p>
     {loading&&<p className="mt-4">Loading location…</p>}
     {error&&<p role="alert" className="mt-4 text-red-700">{error} <button onClick={refresh} className="underline">Retry</button></p>}
     {data&&!loading&&!error&&<LocationForm initial={data.location} />}
@@ -18,7 +18,16 @@ function LocationForm({initial}) {
   const [location,setLocation]=useState(initial||{}),[busy,setBusy]=useState(false),[error,setError]=useState(""),[saved,setSaved]=useState(false);
   const sequence=useRef(0);
   const select=(point,address)=>{setLocation(previous=>({...previous,...address,latitude:point.lat,longitude:point.lng}));setSaved(false);};
-  async function locate(){setBusy(true);setError("");try{select(await currentPosition());}catch(err){setError(err.message);}finally{setBusy(false);}}
+  async function selectMapPoint(point){
+    const id=++sequence.current;
+    setBusy(true);setError("");
+    try{
+      const address=await reverseGeocode(point);
+      if(id===sequence.current)select(point,address);
+    }catch(err){if(id===sequence.current)setError(err.message||"Unable to find the address for this map pin.");}
+    finally{if(id===sequence.current)setBusy(false);}
+  }
+  async function locate(){try{const point=await currentPosition();await selectMapPoint(point);}catch(err){setError(err.message);}}
   async function save(event){event.preventDefault();if(busy)return;setBusy(true);setError("");setSaved(false);try{
     await apiRequest("/account/washer-location",{method:"PUT",body:JSON.stringify({address:location.address,latitude:location.latitude,longitude:location.longitude})});setSaved(true);
   }catch(err){setError(err.message);}finally{setBusy(false);}}
@@ -26,7 +35,7 @@ function LocationForm({initial}) {
     <fieldset disabled={busy} className="space-y-4">
       <AddressSearch disabled={busy} onStart={()=>++sequence.current} onSelect={(point,address,id)=>{if(id===sequence.current)select(point,address);}} onError={(message,id)=>{if(id===sequence.current)setError(message);}} />
       <button type="button" onClick={locate} className="rounded-xl border px-4 py-3 text-green-700">Use my current location</button>
-      <ServiceMap location={location} onSelect={busy?undefined:point=>{++sequence.current;select(point);}} className="h-72 rounded-xl" />
+      <ServiceMap location={location} onSelect={busy?undefined:point=>{void selectMapPoint(point);}} className="h-72 rounded-xl" />
       {location.latitude!=null&&<p className="text-sm text-slate-500">{location.name&&<><span className="font-semibold text-slate-700">Selected place: {location.name}</span><br/></>}Map pin: {Number(location.latitude).toFixed(5)}, {Number(location.longitude).toFixed(5)}</p>}
       <label className="block text-sm font-semibold">Complete address<textarea required minLength={10} maxLength={500} rows={3} value={location.address||""} onChange={event=>{setLocation({...location,address:event.target.value});setSaved(false);}} className="mt-2 w-full rounded-xl border p-3" /></label>
     </fieldset>

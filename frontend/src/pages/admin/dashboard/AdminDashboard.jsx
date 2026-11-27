@@ -43,9 +43,15 @@ const shortcuts = [
   { title: "Live operations", description: "See active service locations and washer activity.", path: "operations", icon: MapPinned, tone: "green" },
   { title: "Customer support", description: "Pick up open tickets and follow up on issues.", path: "support", icon: LifeBuoy, tone: "green" },
   { title: "Packages and pricing", description: "Maintain the services customers can book.", path: "packages", icon: Package, tone: "amber" },
-  { title: "Payment confirmations", description: "Review washer payouts and payment status.", path: "finance", icon: Banknote, tone: "emerald" },
+  { title: "Payout Management", description: "Manage partner transfers and customer refunds.", path: "payouts", icon: Banknote, tone: "emerald" },
+  { title: "Payout History", description: "Search payout attempts and export transaction history.", path: "payout-history", icon: FileText, tone: "emerald" },
+  { title: "Payments", description: "Review customer payment records and statuses.", path: "payments", icon: Banknote, tone: "emerald" },
+  { title: "Earnings", description: "Review washer earnings and commissions.", path: "earnings", icon: Banknote, tone: "emerald" },
+  { title: "Settlements", description: "Track settlement records and their status.", path: "settlements", icon: Banknote, tone: "emerald" },
+  { title: "Invoices", description: "Find booking invoices and billing details.", path: "invoices", icon: FileText, tone: "slate" },
   { title: "Reports", description: "Review operating and finance activity by date.", path: "reports", icon: FileText, tone: "slate" },
 ];
+const accountShortcutPaths = new Set(["payments", "earnings", "settlements", "invoices", "reports", "payouts", "payout-history"]);
 
 const toneStyles = {
   green: "bg-green-50 text-green-700 ring-green-100",
@@ -82,7 +88,8 @@ function CountCard({ stat }) {
 export default function AdminDashboard() {
   const { profile } = useAuth();
   const { data, loading, error, refresh } = useApi("/admin/dashboard");
-  const visibleShortcuts = shortcuts.filter(item => item.path !== "finance" || profile?.role === "super_admin");
+  const visibleShortcuts = shortcuts.filter(item => !accountShortcutPaths.has(item.path));
+  const visibleAccountShortcuts = shortcuts.filter(item => accountShortcutPaths.has(item.path));
   const totalRecords = (data?.stats || []).reduce((sum, stat) => sum + Number(stat.count || 0), 0);
   const firstName = profile?.full_name?.trim()?.split(/\s+/)[0] || "Admin";
 
@@ -152,6 +159,20 @@ export default function AdminDashboard() {
         </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visibleShortcuts.map(({ title, description, path, icon: Icon, tone }) => (
+            <Link key={path} to={`/admin/${path}`} className="group flex min-h-32 items-start gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-colors duration-150 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2">
+              <span className={`shrink-0 rounded-xl p-2.5 ring-1 ${toneStyles[tone]}`}><Icon size={19} aria-hidden="true" /></span>
+              <span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><span className="font-semibold text-slate-900">{title}</span><ArrowUpRight size={16} className="shrink-0 text-slate-300 transition group-hover:text-green-600" aria-hidden="true" /></span><span className="mt-1.5 block text-sm leading-5 text-slate-500">{description}</span></span>
+            </Link>
+          ))}
+        </div>
+      </section>
+      <section aria-labelledby="account-finance">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-green-700">Admin workspace</p><h2 id="account-finance" className="mt-1 text-xl font-bold tracking-tight text-slate-950">Accounts and finance</h2></div>
+          <p className="text-xs text-slate-500">Payments, partner earnings, settlements, invoices, and reports</p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {visibleAccountShortcuts.map(({ title, description, path, icon: Icon, tone }) => (
             <Link key={path} to={`/admin/${path}`} className="group flex min-h-32 items-start gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-colors duration-150 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2">
               <span className={`shrink-0 rounded-xl p-2.5 ring-1 ${toneStyles[tone]}`}><Icon size={19} aria-hidden="true" /></span>
               <span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><span className="font-semibold text-slate-900">{title}</span><ArrowUpRight size={16} className="shrink-0 text-slate-300 transition group-hover:text-green-600" aria-hidden="true" /></span><span className="mt-1.5 block text-sm leading-5 text-slate-500">{description}</span></span>

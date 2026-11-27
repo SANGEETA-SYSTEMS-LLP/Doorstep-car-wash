@@ -1,19 +1,23 @@
 import { useEffect } from "react";
 
-const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://doorstep-car-wash-gold.vercel.app").replace(/\/$/, "");
+const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://www.washcar.shop").replace(/\/$/, "");
 
 const publicPages = {
   "/": {
-    title: "Doorstep Car Wash & Monthly Plans | WashNow",
-    description: "Book a doorstep car wash with WashNow. Compare available exterior wash options and monthly plans for your vehicle, choose an appointment, and follow service updates online.",
+    title: "Doorstep Car Wash & Plans | WashNow",
+    description: "Book a doorstep car wash with WashNow. Compare wash options and monthly plans, choose a convenient appointment, and track your service online.",
   },
   "/terms": {
     title: "Terms of Service | WashNow",
-    description: "Read the WashNow terms for doorstep car wash bookings, payments, service availability, cancellations, and washer partner applications.",
+    description: "Review WashNow terms for doorstep car wash bookings, payments, service availability, cancellations, and washer partner applications.",
   },
   "/privacy": {
     title: "Privacy Policy | WashNow",
-    description: "Learn how WashNow uses account, location, vehicle, booking, and payment information to operate its doorstep car wash service.",
+    description: "Learn how WashNow collects and uses account, location, vehicle, booking, and payment data to provide doorstep car wash services.",
+  },
+  "/car-wash-guide": {
+    title: "Doorstep Car Wash Guide & FAQs | WashNow",
+    description: "Learn how to choose, schedule, and prepare for a doorstep car wash with WashNow. Get answers about packages, monthly plans, service areas, and booking updates.",
   },
 };
 
@@ -44,7 +48,7 @@ export default function RouteMetadata({ pathname }) {
     const indexable = Boolean(publicPage);
     const canonicalUrl = `${SITE_URL}${pathname === "/" ? "/" : pathname}`;
 
-    document.title = "WashNow";
+    document.title = title;
     setMeta('meta[name="description"]', "content", description);
     setMeta('meta[name="robots"]', "content", indexable ? "index, follow, max-image-preview:large" : "noindex, nofollow");
     setMeta('meta[property="og:type"]', "content", "website");

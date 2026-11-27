@@ -29,7 +29,7 @@ This audit compares the supplied Customer → Booking → Supervisor → Washer 
 | Coverage | All valid locations accepted, optional society metadata | Intentionally retains earlier explicit all-city requirement; does not restore document's restricted-area rejection |
 | Supervisor | Request inbox, accept pending booking, assignment, map, delays, escalations, extra-charge approvals | Supervisor ownership/area scoping, reassignment of already active jobs, cancellation views, modify-charge workflow; concurrency/live validation |
 | Support | Customer create/history and staff triage UI/API now connected | Booking timeline, messages/photos, staff assignment, escalated status and detailed complaint categories; migration readiness |
-| Accountant | Payments/earnings/settlements, refund and automatic RazorpayX payout code, invoices/reports | Real provider credentials/webhooks and sandbox verification; GST/tax configuration, supervisor settlements, COD reconciliation, discount accounting |
+| Accountant | Payments/earnings/settlements, refunds, invoices/reports | Real customer payment credentials/webhooks and sandbox verification; GST/tax configuration, manual supervisor settlements, COD reconciliation, discount accounting |
 | Sub Admin | Existing role-based administration | Configurable per-module permissions; current backend allows both admin roles on shared catalogue routes |
 | Super Admin | Management/finance hub and direct operations/support links | Role administration, coupons/reviews management, notifications administration, settings and full audit UI |
 | Map layers | Shared map components and operational booking/washer markers | Society workload aggregation, documented status colours/layers, live browser/provider checks |
@@ -47,7 +47,7 @@ This audit compares the supplied Customer → Booking → Supervisor → Washer 
 6. Add map-assisted society/tower administration and supervisor area relationships while preserving all-city booking access.
 7. Complete KYC/banking access controls and staff onboarding.
 8. Complete wallet/coupons, finance reconciliation, tax settings, supervisor settlements and operational reports.
-9. Run Google Maps and Razorpay/RazorpayX sandbox acceptance; verify webhooks, retry/idempotency, customer confirmation and ledger balances.
+9. Run Google Maps and Razorpay customer-payment sandbox acceptance; verify webhooks, retry/idempotency, customer confirmation and ledger balances.
 10. Production acceptance: cross-role data isolation, RLS, secrets, storage policies, backups, deployment, monitoring and recovery.
 
 No statement that “everything works” is justified until these remaining checks and features are complete.

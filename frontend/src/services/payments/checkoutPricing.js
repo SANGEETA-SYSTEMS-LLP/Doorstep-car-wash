@@ -37,8 +37,8 @@ export function getCheckoutPriceBreakdown(serviceAmount, requestedDiscount = 0, 
   };
 }
 
-export function isGstInclusivePackage(pkg) {
-  return ["Essential Exterior Wash", "Plus Exterior Wash", "Premium Exterior Wash"].includes(pkg?.name);
+export function isGstInclusivePackage(_pkg) {
+  return false;
 }
 
 export function formatRupees(amount) {

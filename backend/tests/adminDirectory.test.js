@@ -32,7 +32,7 @@ test("Admin washer directory includes contact, service and masked bank payout me
   const result = await load("washers");
   assert.equal(result.rows[0].full_name, "Washer One");
   assert.equal(result.rows[0].email, "user-1@example.test");
-  assert.equal(result.rows[0].payout_method, "Bank transfer (RazorpayX)");
+  assert.equal(result.rows[0].payout_method, "Bank transfer");
   assert.equal(result.rows[0].payout_destination, "Bank account •••• 1234 (HDFC0001234)");
   assert.equal("fund_account_id" in result.rows[0], false);
   const subAdmin = await load("washers", "sub_admin");
@@ -43,7 +43,7 @@ test("Admin washer directory includes contact, service and masked bank payout me
 
 test("customer directory includes contact, saved addresses and vehicles", async () => {
   rowsByTable.customers = { data: [{ id: "customer-1", user_id: "user-2", total_bookings: 3 }], count: 1 };
-  rowsByTable.profiles = { data: [{ id: "user-2", full_name: "Customer One", phone: "8888888888" }] };
+  rowsByTable.profiles = { data: [{ id: "user-2", full_name: "Customer One", phone: "8888888888", role: "customer" }] };
   rowsByTable.customer_addresses = { data: [{ customer_id: "customer-1", label: "Home", address_line: "12 Main Road", city: "Bhubaneswar", postal_code: "751001" }] };
   rowsByTable.vehicles = { data: [{ customer_id: "customer-1", brand: "Tata", model: "Nexon", vehicle_number: "OD02AB1234", vehicle_type: "suv", seating_capacity: 5, is_active: true }] };
   const result = await load("customers");

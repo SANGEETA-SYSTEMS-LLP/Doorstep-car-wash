@@ -69,7 +69,7 @@ export default function SupervisorSidebar() {
 
       <nav aria-label="Supervisor navigation" className="flex-1 space-y-1 p-3">
         <p className="px-3 pb-2 pt-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Workspace</p>
-        {menuItems.filter(item => profile?.role !== "accountant").map(
+        {menuItems.filter(() => profile?.role !== "accountant").map(
           ({
             label,
             path,

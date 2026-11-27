@@ -12,6 +12,10 @@ export function getSupervisorWasherRoster() {
   return apiRequest("/supervisor/washer-roster");
 }
 
+export function getSupervisorEarnings() {
+  return apiRequest("/supervisor/earnings");
+}
+
 export function getSupervisorJobs() {
   return apiRequest(
     "/supervisor/jobs"

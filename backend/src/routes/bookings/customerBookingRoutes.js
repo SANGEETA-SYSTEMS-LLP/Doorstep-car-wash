@@ -17,6 +17,7 @@ import {
   respondExtraCharge,
   getServicePhotos,
   confirmService,
+  rejectService,
 } from "../../controllers/customers/bookings/customerBookingController.js";
 import { cancelCustomerBooking } from "../../controllers/customers/bookingCancellationController.js";
 import { listCustomerNotifications, markCustomerNotificationRead } from "../../controllers/customers/customerNotificationController.js";
@@ -81,6 +82,13 @@ router.post(
   requireAuth,
   allowRoles("customer"),
   confirmService
+);
+
+router.post(
+  "/bookings/:bookingId/reject-service",
+  requireAuth,
+  allowRoles("customer"),
+  rejectService
 );
 
 router.post("/bookings", requireAuth, allowRoles("customer"), createBooking);

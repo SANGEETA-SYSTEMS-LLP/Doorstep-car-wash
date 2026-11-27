@@ -13,4 +13,4 @@ Disallow: /register
 Disallow: /forgot-password
 Disallow: /reset-password
 
-Sitemap: https://doorstep-car-wash-gold.vercel.app/sitemap.xml
+Sitemap: https://www.washcar.shop/sitemap.xml

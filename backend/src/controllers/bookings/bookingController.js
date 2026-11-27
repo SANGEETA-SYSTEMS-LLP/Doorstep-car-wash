@@ -47,12 +47,21 @@ export async function createBooking(req,res,next) {
   const {data:existing,error:ee}=await db.from("bookings").select("*").eq("id",requestId).eq("customer_id",customer.id).maybeSingle();if(ee)throw ee;
   if(existing){if(existing.address_id!==addressId||existing.vehicle_id!==vehicleId||existing.package_id!==bookingPackageId||existing.payment_method!==paymentMethod||existing.scheduled_date!==date||existing.scheduled_start_time.slice(0,5)!==time.slice(0,5)||(existing.promo_code||"")!==(typeof promoCode === "string" ? promoCode.trim().toUpperCase() : ""))throw bad("This booking request already exists with different details.");return res.json({booking:existing});}
   if(!sameVehicleCategory(pack.vehicle_type,vehicle.vehicle_type))throw bad("Choose a package for this vehicle type.");
-  if(!(await getCoverage(address.latitude,address.longitude)).available)throw bad("Service is not available at this location because no supervisor and verified washer currently cover this area. Choose another address.");
+  if (!/^\d{6}$/.test(String(address.postal_code || ""))) throw bad("Enter a valid six-digit PIN code for the service address.");
+  const coverage = await getCoverage(address.latitude, address.longitude, address.postal_code);
+  if (!coverage.available) throw bad(coverage.reason || `Service is not available for PIN code ${address.postal_code}. A supervisor and verified washer must serve the same PIN code.`);
+  const {data:packageRates,error:packageRatesError}=await db.from("service_packages")
+   .select("washer_commission_percent,supervisor_commission_percent").eq("id",bookingPackageId).single();
+  if(packageRatesError)throw packageRatesError;
+  const washerCommissionPercent=Number(packageRates.washer_commission_percent);
+  const supervisorCommissionPercent=Number(packageRates.supervisor_commission_percent||0);
+  if(!Number.isFinite(washerCommissionPercent)||!Number.isFinite(supervisorCommissionPercent)||washerCommissionPercent<0||supervisorCommissionPercent<0||washerCommissionPercent+supervisorCommissionPercent>100)throw bad("This service package has invalid partner commission settings. Contact support.");
   const price=Number(pack.price);if(!Number.isFinite(price)||price<=0)throw bad("Invalid package price.");
   let promoDiscount = 0;
   let normalizedPromoCode = null;
   if (promoCode != null && promoCode !== "") {
    if (typeof promoCode !== "string" || promoCode.length > 40) throw bad("Enter a valid offer code.");
+   if (!pack.plan_washes || (!virtualMonthlyId.test(packageId || "") && !/monthly/i.test(pack.name || ""))) throw bad("Offers are available only on monthly service packages.");
    normalizedPromoCode = promoCode.trim().toUpperCase();
    const { data: priorOfferUse, error: priorOfferUseError } = await db.from("bookings")
     .select("id").eq("customer_id", customer.id).eq("promo_code", normalizedPromoCode).limit(1).maybeSingle();
@@ -66,10 +75,10 @@ export async function createBooking(req,res,next) {
    }
    promoDiscount = calculateOfferDiscount({ code: normalizedPromoCode, servicePrice: price, packageName: pack.name, scheduledDate: date, firstBooking }).discountAmount;
   }
-  const taxInclusive = pack.name === "Essential Exterior Wash" || pack.name === "Plus Exterior Wash" || pack.name === "Premium Exterior Wash";
-  const checkoutAmounts = calculateCheckoutAmounts(price, promoDiscount, taxInclusive);
-  const serviceAmount = taxInclusive ? Number((price * 100 / (100 + Number(process.env.GST_RATE_PERCENT ?? 18))).toFixed(2)) : price;
-  const bookingValues={id:requestId,customer_id:customer.id,address_id:addressId,vehicle_id:vehicleId,package_id:bookingPackageId,service_address:address.address_line,latitude:address.latitude,longitude:address.longitude,tower:address.tower,flat_number:address.flat_number,landmark:address.landmark,scheduled_date:date,scheduled_start_time:time,scheduled_time:time,base_amount:serviceAmount,service_amount:serviceAmount,platform_fee:checkoutAmounts.platformFee,discount_amount:checkoutAmounts.discountAmount,tax_amount:checkoutAmounts.taxAmount,total_amount:checkoutAmounts.totalAmount,payment_method:paymentMethod,status:"pending",requires_supervisor:true};
+  const checkoutAmounts = calculateCheckoutAmounts(price, promoDiscount, false);
+  const serviceAmount = price;
+  const bookingServiceAddress = [address.address_line, address.tower, address.flat_number, address.landmark, address.city, address.state, address.postal_code].filter(Boolean).join(", ");
+  const bookingValues={id:requestId,customer_id:customer.id,address_id:addressId,vehicle_id:vehicleId,package_id:bookingPackageId,washer_commission_percent_snapshot:washerCommissionPercent,supervisor_commission_percent_snapshot:supervisorCommissionPercent,service_address:bookingServiceAddress,latitude:address.latitude,longitude:address.longitude,tower:address.tower,flat_number:address.flat_number,landmark:address.landmark,scheduled_date:date,scheduled_start_time:time,scheduled_time:time,base_amount:serviceAmount,service_amount:serviceAmount,platform_fee:checkoutAmounts.platformFee,discount_amount:checkoutAmounts.discountAmount,tax_amount:checkoutAmounts.taxAmount,total_amount:checkoutAmounts.totalAmount,payment_method:paymentMethod,status:"pending",requires_supervisor:true};
   if(normalizedPromoCode)bookingValues.promo_code=normalizedPromoCode;
   const {data,error}=await db.from("bookings").insert(bookingValues).select("*").single();
   if(error?.code==="23505")return res.status(409).json({message:normalizedPromoCode?"This offer was already redeemed on another booking.":"This request was already saved. Retry to retrieve it."});if(error)throw error;

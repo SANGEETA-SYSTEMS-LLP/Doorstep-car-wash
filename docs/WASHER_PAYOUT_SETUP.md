@@ -1,19 +1,29 @@
-# Washer payout setup
+# Manual washer and supervisor payouts
 
-Washers enter their account holder name, account number and IFSC in Profile → Payment & payout details. The backend creates a RazorpayX contact and bank fund account and links it to the authenticated washer. Only the provider fund-account ID and a masked label are stored locally; customers never receive bank details.
+Customer payments continue through Razorpay. Washer and supervisor transfers are made outside the application by an authorized Admin or Accountant using the company's bank or UPI service. The application records the actual transfer reference and does not initiate transfers.
 
-Configure these server-only values in `backend/.env`:
+## Database deployment
 
-```dotenv
-RAZORPAYX_KEY_ID=your_razorpayx_key
-RAZORPAYX_KEY_SECRET=your_razorpayx_secret
-RAZORPAYX_ACCOUNT_NUMBER=your_razorpayx_business_account_number
-```
+For an existing Supabase project, review the applied migration history and apply only missing migrations in filename order. This feature is added by `supabase/migrations/20261127120000_manual_partner_payout_ledger.sql`. Back up the database before applying it. Do not run `FRESH_INSTALL.sql` against an existing project.
 
-Restart the backend after configuring them. The last value is the platform's source account, not the washer's account number. RazorpayX must be enabled for the business. Customer checkout continues using the existing `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and webhook configuration. Keep test and live environments consistent.
+For a new empty project, rebuild `supabase/FRESH_INSTALL.sql` from the ordered setup and migration files and run the consolidated file only after reviewing it. Then run both verification scripts in `supabase/verification/`.
 
-After service confirmation, the customer sees the assigned washer's name and Razorpay checkout. Pay-after-service bookings can be paid online at this stage. Already-paid bookings cannot create another payment. The backend verifies captured payments and records eligible washer earnings; finance users process payouts through the existing reserved-operation workflow. Checkout does not automatically transfer money to a washer.
+The migration creates private payout, transaction, audit, and payment-proof records. Eligible payout records are generated from backend-created earnings only after service validation, customer confirmation, captured Razorpay payment, and no dispute or payment hold. Separate records are created for the washer and for an eligible assigned supervisor. Existing legacy payout reservations are excluded so an in-flight transfer cannot be duplicated.
 
-Test with provider test credentials: add a washer bank account, confirm a completed booking, complete Razorpay checkout, verify the paid state and washer earnings, then have a finance user prepare/reconcile a payout. No live funds were moved during implementation.
+## Manual process
 
-Provider references: [Contacts and fund accounts](https://razorpay.com/docs/x/contacts-fund-accounts/) and [RazorpayX API](https://razorpay.com/docs/api/x/).
+1. Wait for the service to be validated and confirmed by the customer, and for the Razorpay payment to be captured. Admin receives a service-finance notification.
+2. Open Admin → Payout Management and approve the completed service after reviewing its confirmations, payment, and calculated washer/supervisor earnings. Only then are separate recipient payout records generated.
+3. Transfer each approved amount outside the app using UPI or bank transfer.
+4. Record the real transaction reference/UTR, date, method, and whether the transfer succeeded. Add optional notes or a JPG, PNG, or PDF proof (up to 5 MB).
+5. A successful attempt marks the payout Paid and sends a notification to the recipient. A failed attempt remains in history and the payout can be retried with a new transfer.
+6. Use Payout History to filter and export records as CSV.
+
+The backend rechecks eligibility and amount, prevents a payout from being marked paid without a successful transaction record, prevents duplicate successful references, and blocks edits to paid payouts. Failed attempts are retained. Payout proof files are stored in a private bucket and served through short-lived signed URLs to authorized finance users.
+
+## Finance and operational notes
+
+- Razorpay customer-payment credentials and webhooks are unchanged.
+- Verify current payout calculations and package commission rates against the business agreement before production payouts.
+- Apply and verify the migration in staging before production. The workspace cannot apply it to a hosted Supabase database or verify the company's external bank transfers.
+- The manual ledger provides transaction history and Admin monitoring; it does not initiate or verify an external bank/UPI transfer. Admin must enter the actual reference after the transfer succeeds.

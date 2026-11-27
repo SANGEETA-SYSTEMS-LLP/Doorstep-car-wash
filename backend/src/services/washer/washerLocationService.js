@@ -2,6 +2,7 @@ import { supabaseAdmin as db } from "../../config/supabase.js";
 import { calculateDistanceKm } from "../../utils/distance.js";
 export function validWasherLocation(value) {
   return value && typeof value.address === "string" && value.address.trim().length >= 10 && value.address.trim().length <= 500 &&
+    (/\b\d{6}\b/.test(value.address) || /^\d{6}$/.test(String(value.postalCode || value.postal_code || ""))) &&
     typeof value.latitude === "number" && typeof value.longitude === "number" && calculateDistanceKm(value.latitude, value.longitude, value.latitude, value.longitude) !== null;
 }
 export async function saveSignupWasherLocation(user) {

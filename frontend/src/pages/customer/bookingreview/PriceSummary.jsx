@@ -6,7 +6,6 @@ function PriceSummary({
   booking,
   servicePrice,
   discount,
-  offerDiscount = 0,
   appliedOffer,
   total,
   taxAmount,

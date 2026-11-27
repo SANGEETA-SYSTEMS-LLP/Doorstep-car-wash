@@ -6,6 +6,7 @@ import { Navigation } from "lucide-react";
 import { useWasher } from "../../../context/WasherContext";
 import WasherNavigationContent from "./WasherNavigationContent";
 import { WASHER_LOCATION_REFRESH_MS } from "../../../services/washer/washerLocationConfig";
+import { apiRequest } from "../../../api/apiClient";
 
 function WasherNavigation() {
   const { washerState, updateJobStatus, restoreJob } = useWasher();
@@ -16,6 +17,8 @@ function WasherNavigation() {
   const lastSentRef = useRef(0);
   const [loadedJobId, setLoadedJobId] = useState(null);
   const [jobError, setJobError] = useState("");
+  const [savedWasherLocation, setSavedWasherLocation] = useState(null);
+  const [savedLocationLoaded, setSavedLocationLoaded] = useState(false);
   useEffect(() => {
     let active = true;
     getWasherJob(jobId).then(({ booking }) => {
@@ -23,6 +26,14 @@ function WasherNavigation() {
     }).catch(err => { if (active) setJobError(err.message); });
     return () => { active = false; };
   }, [jobId, restoreJob]);
+  useEffect(() => {
+    let active = true;
+    apiRequest("/account/washer-location")
+      .then(result => { if (active) setSavedWasherLocation(result.location || null); })
+      .catch(error => console.warn("Saved washer location unavailable for navigation:", error.message))
+      .finally(() => { if (active) setSavedLocationLoaded(true); });
+    return () => { active = false; };
+  }, []);
   const [currentLocation, setCurrentLocation] = useState(null);
 
   useEffect(() => {
@@ -116,7 +127,7 @@ function WasherNavigation() {
           {locationError}
         </div>
       )}
-      <WasherNavigationContent currentLocation={currentLocation} activeJob={activeJob} navigate={navigate} jobId={jobId} handleArrived={handleArrived} />
+      <WasherNavigationContent currentLocation={currentLocation} activeJob={activeJob} savedWasherLocation={savedWasherLocation} savedLocationLoaded={savedLocationLoaded} navigate={navigate} jobId={jobId} handleArrived={handleArrived} />
     </>
   );
 }

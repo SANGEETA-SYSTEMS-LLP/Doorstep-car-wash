@@ -1,5 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { captureConsole } from "./helpers/captureConsole.js";
 
 let authResult;
 let profileResult;
@@ -31,7 +32,9 @@ test("profile loading verifies identity and distinguishes missing profiles from 
   assert.equal(inactive.status, 403);
   assert.equal(inactive.passed, false);
   profileResult = { data: null, error: { code: "42P17", message: "policy recursion" } };
-  assert.equal((await run()).status, 503);
+  const { result: failedLookup, entries } = await captureConsole(run);
+  assert.equal(failedLookup.status, 503);
+  assert.ok(entries.some(entry => entry.level === "error" && entry.args[0] === "Profile lookup failed:"));
   profileResult = { data: null, error: null };
   assert.equal((await run()).status, 404);
   queriedId = null;

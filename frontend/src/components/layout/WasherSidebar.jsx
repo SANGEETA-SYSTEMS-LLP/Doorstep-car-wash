@@ -6,7 +6,6 @@ import { useState } from "react";
 import {
   Banknote,
   BriefcaseBusiness,
-  Car,
   CircleUserRound,
   Gauge,
   LogOut,

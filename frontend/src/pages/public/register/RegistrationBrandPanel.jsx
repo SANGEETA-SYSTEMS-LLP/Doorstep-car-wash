@@ -30,7 +30,7 @@ function RegistrationBrandPanel({ accountType = "customer" }) {
       <WashNowBrand light />
       <div>
         <p className="border-y border-white/20 py-2 text-xs font-semibold text-green-100">Washer and customer workspaces</p>
-        <h1 className="mt-6 max-w-md text-4xl font-semibold leading-tight tracking-tight xl:text-5xl">A cleaner car.<br/><span className="text-green-300">A simpler day.</span></h1>
+        <h2 className="mt-6 max-w-md text-4xl font-semibold leading-tight tracking-tight xl:text-5xl" aria-hidden="true">A cleaner car.<br/><span className="text-green-300">A simpler day.</span></h2>
         <p className="mt-5 max-w-sm text-base leading-7 text-slate-300">Book your next car wash from home. Choose a service and a time that works for you.</p>
         <div className="mt-10 space-y-6">
           {[[MapPin,'At your doorstep','Save your address for an easier booking.'],[CalendarDays,'On your schedule','Choose your preferred date and time.'],[Car,'Stay in the loop','See your assigned washer and booking updates.']].map(([Icon,title,description]) => <div key={title} className="flex gap-4"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-green-200"><Icon size={19}/></span><div><p className="text-sm font-semibold">{title}</p><p className="mt-1 max-w-xs text-sm leading-6 text-slate-400">{description}</p></div></div>)}
@@ -45,9 +45,9 @@ function RegistrationBrandPanel({ accountType = "customer" }) {
       <WashNowBrand light />
       <div className="my-auto w-full max-w-xl py-10">
         <p className="font-semibold tracking-[0.14em] text-green-300">GET STARTED</p>
-        <h1 className="mt-4 max-w-lg text-4xl font-bold leading-tight tracking-tight xl:text-5xl">
+        <h2 className="mt-4 max-w-lg text-4xl font-bold leading-tight tracking-tight xl:text-5xl" aria-hidden="true">
           {copy.title}
-        </h1>
+        </h2>
         <p className="mt-5 max-w-lg text-base leading-7 text-green-100 xl:text-lg xl:leading-8">
           {copy.description}
         </p>

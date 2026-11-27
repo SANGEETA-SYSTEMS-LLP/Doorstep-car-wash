@@ -4,6 +4,7 @@ import PriceSummary from "./PriceSummary";
 
 function BookingReviewContent({
   booking,
+  showOffers,
   servicePrice,
   discount,
   offerDiscount,
@@ -110,7 +111,7 @@ function BookingReviewContent({
               </div>
             </ReviewCard>
 
-            <ReviewCard icon={<Tag />} title="Offer code">
+            {showOffers && <ReviewCard icon={<Tag />} title="Offer code">
               {appliedOffer ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm text-emerald-700"><span className="font-semibold">{appliedOffer.code}</span> applied · save ₹{offerDiscount}</p>
@@ -123,7 +124,7 @@ function BookingReviewContent({
                 </form>
               )}
               {offerError && <p role="alert" className="mt-3 text-sm text-red-700">{offerError}</p>}
-            </ReviewCard>
+            </ReviewCard>}
           </div>
 
           {/* PAYMENT SUMMARY */}

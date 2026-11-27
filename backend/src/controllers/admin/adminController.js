@@ -164,7 +164,7 @@ async function addDirectoryDetails(resource, rows, role) {
     }
     if (resource === "washers" && role === "super_admin") {
       const payout = payoutByWasher.get(row.id);
-      detail.payout_method = payout ? "Bank transfer (RazorpayX)" : "Not configured";
+      detail.payout_method = payout ? "Bank transfer" : "Not configured";
       detail.payout_destination = payout && /^Bank account •••• \d{4} \([A-Z]{4}0[A-Z0-9]{6}\)$/.test(payout.account_label || "")
         ? payout.account_label
         : payout ? "Bank account (linked)" : null;
@@ -214,6 +214,19 @@ export async function saveResource(req, res, next) {
     const spec = specFor(req);
     const payload = validateResourceInput(spec, req.body, Boolean(req.params.id));
     if (req.params.id && !/^[a-f0-9-]{36}$/i.test(req.params.id)) throw Object.assign(new Error("Invalid record ID."), { status: 400 });
+    if (req.params.resource === "packages") {
+      let currentRates = {};
+      if (req.params.id) {
+        const { data: current, error: currentError } = await db.from(spec.table)
+          .select("washer_commission_percent,supervisor_commission_percent").eq("id", req.params.id).maybeSingle();
+        if (currentError) throw currentError;
+        if (!current) throw Object.assign(new Error("Package not found."), { status: 404 });
+        currentRates = current;
+      }
+      const washerRate = Number(payload.washer_commission_percent ?? currentRates.washer_commission_percent ?? 0);
+      const supervisorRate = Number(payload.supervisor_commission_percent ?? currentRates.supervisor_commission_percent ?? 0);
+      if (washerRate + supervisorRate > 100) throw Object.assign(new Error("Washer and supervisor commissions cannot total more than 100% of the service amount."), { status: 400 });
+    }
     for (const [key, field] of Object.entries(spec.fields)) {
       if (field.type !== "relation" || !payload[key]) continue;
       const { data, error } = await db.from(resources[field.resource].table).select("id").eq("id", payload[key]).maybeSingle();

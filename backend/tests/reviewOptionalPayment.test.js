@@ -5,7 +5,7 @@ let booking;
 const db = {
   from(table) {
     const query = { table, steps: [] };
-    for (const method of ["select", "eq", "update", "insert"]) {
+    for (const method of ["select", "eq", "limit", "update", "insert"]) {
       query[method] = (...args) => {
         query.steps.push([method, ...args]);
         return query;
@@ -34,7 +34,19 @@ function result(query) {
   if (table === "reviews" && steps.some(([method]) => method === "insert")) {
     return { data: { id: "review", rating: 5 } };
   }
-  if (table === "reviews") return { data: [{ rating: 5 }] };
+
+  // No previous review exists for this booking.
+  if (
+    table === "reviews" &&
+    steps.some(([method, column]) => method === "select" && column === "id")
+  ) {
+    return { data: null };
+  }
+
+  // Return reviews for calculating the washer's average rating.
+  if (table === "reviews") {
+    return { data: [{ rating: 5 }] };
+  }
   return { data: null };
 }
 

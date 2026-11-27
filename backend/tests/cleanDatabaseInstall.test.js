@@ -11,11 +11,13 @@ test('clean consolidated database installs and matches application contract',asy
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  create publication supabase_realtime;
  `);
- const folder=new URL('../../supabase/setup/',import.meta.url);
- for(const file of (await readdir(folder)).filter(f=>f.endsWith('.sql')).sort()) {
-  let sql=await readFile(new URL(file,folder),'utf8');
-  sql=sql.replace(/CREATE EXTENSION IF NOT EXISTS pgcrypto;/i,'');
-  try{await db.exec(sql);}catch(error){throw new Error(file+': '+error.message);}
+ for(const directory of ['setup','migrations']) {
+  const folder=new URL(`../../supabase/${directory}/`,import.meta.url);
+  for(const file of (await readdir(folder)).filter(f=>f.endsWith('.sql')).sort()) {
+   let sql=await readFile(new URL(file,folder),'utf8');
+   sql=sql.replace(/CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+"?pgcrypto"?\s*;/i,'');
+   try{await db.exec(sql);}catch(error){throw new Error(`${directory}/${file}: ${error.message}`);}
+  }
  }
  await db.exec(await readFile(new URL('../../supabase/verification/verify_installation.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../../supabase/verification/verify_application_contract.sql',import.meta.url),'utf8'));
@@ -35,11 +37,15 @@ test('clean consolidated database installs and matches application contract',asy
  await db.exec(`insert into auth.users(id,email,raw_user_meta_data) values
  ('22222222-2222-4222-8222-222222222222','washer@example.test','{"requested_role":"washer"}'),
  ('33333333-3333-4333-8333-333333333333','staff@example.test','{"requested_role":"super_admin"}');`);
- assert.equal((await db.query("select role from profiles where id='22222222-2222-4222-8222-222222222222'")).rows[0].role,'washer');
- assert.deepEqual((await db.query("select status,is_verified from washers where user_id='22222222-2222-4222-8222-222222222222'")).rows[0],{status:'offline',is_verified:false});
+ assert.equal((await db.query("select role from profiles where id='22222222-2222-4222-8222-222222222222'")).rows[0].role,'customer');
+ assert.equal((await db.query("select count(*)::int as n from washers where user_id='22222222-2222-4222-8222-222222222222'")).rows[0].n,0);
  assert.equal((await db.query("select role from profiles where id='33333333-3333-4333-8333-333333333333'")).rows[0].role,'customer');
- const upgrade=await readFile(new URL('../../supabase/migrations/20261016100000_enable_unverified_washer_signup.sql',import.meta.url),'utf8');
- await db.exec(upgrade); await db.exec(upgrade);
+ assert.deepEqual((await db.query('select public.get_manual_payout_summary() as summary')).rows[0].summary,{
+  pending:0,paid:0,failed:0,washerPending:0,supervisorPending:0,washerPaid:0,supervisorPaid:0,
+ });
+ await assert.rejects(()=>db.query(`select public.approve_partner_payout_booking('11111111-1111-4111-8111-111111111111','11111111-1111-4111-8111-111111111111',null)`),/Only an active Admin or Accountant/);
+ await assert.rejects(()=>db.query(`select public.cancel_manual_partner_payout('11111111-1111-4111-8111-111111111111','11111111-1111-4111-8111-111111111111','cancel test')`),/Only an active Admin or Accountant/);
+ assert.equal((await db.query("select has_function_privilege('authenticated','public.record_manual_payout_transaction(uuid,uuid,text,text,numeric,timestamptz,text,text,text)','EXECUTE') as allowed")).rows[0].allowed,false);
  await db.exec("update profiles set role='supervisor' where id='33333333-3333-4333-8333-333333333333'");
  await db.query("select supervisor_add_washer('33333333-3333-4333-8333-333333333333','22222222-2222-4222-8222-222222222222',5)");
  assert.equal((await db.query("select is_verified from washers where user_id='22222222-2222-4222-8222-222222222222'")).rows[0].is_verified,false);

@@ -50,47 +50,6 @@ export async function verifyPayment(req, res) {
     const razorpay = getRazorpay();
     const captured = await razorpay.payments.fetch(razorpay_payment_id);
     const razorpayOrder = await razorpay.orders.fetch(razorpay_order_id);
-    const orderPayments = await razorpay.orders.fetchPayments(razorpay_order_id);
-
-    console.log("ORDER PAYMENT DETAILS", {
-      count: orderPayments.count,
-      payments: (orderPayments.items || []).map((item) => ({
-        id: item.id,
-        amount: item.amount,
-        status: item.status,
-        order_id: item.order_id,
-        method: item.method,
-        fee: item.fee,
-        tax: item.tax,
-        amount_refunded: item.amount_refunded,
-      })),
-    });
-
-    console.log("Razorpay payment reconciliation", {
-      payment: {
-        status: captured.status,
-        amountPaise: captured.amount,
-        currency: captured.currency,
-        captured: captured.captured,
-        feePaise: captured.fee,
-        taxPaise: captured.tax,
-        orderIdMatches: captured.order_id === razorpay_order_id,
-      },
-      order: {
-        amountPaise: razorpayOrder.amount,
-        amountPaidPaise: razorpayOrder.amount_paid,
-        amountDuePaise: razorpayOrder.amount_due,
-        currency: razorpayOrder.currency,
-        status: razorpayOrder.status,
-        idMatches: razorpayOrder.id === razorpay_order_id,
-      },
-      database: {
-        amountRupees: payment.amount,
-        expectedAmountPaise: Math.round(Number(payment.amount) * 100),
-        orderIdMatches: payment.provider_order_id === razorpay_order_id,
-      },
-    });
-
     validateCapturedPayment(captured, payment, razorpay_payment_id, razorpayOrder);
 
     const completion = await completeCapturedBookingPayment(payment, captured);

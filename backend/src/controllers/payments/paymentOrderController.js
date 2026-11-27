@@ -53,7 +53,32 @@ export async function createPaymentOrder(
       if (!currentBooking || currentBooking.status === "cancelled") return res.status(409).json({ message: "This booking was cancelled before checkout could continue." });
       return res.json({ success: true, paymentId: payment.id, orderId: payment.provider_order_id, amount: amountPaise, currency: "INR", keyId: process.env.RAZORPAY_KEY_ID, bookingNumber: booking.booking_number });
     }
-    if (!reservation.created) return res.status(409).json({ message: "Checkout is already being prepared for this booking. Retry shortly." });
+    if (!reservation.created) {
+      // Another request for this same booking may be creating the Razorpay
+      // order. Wait briefly for it to attach the order instead of showing a
+      // transient conflict to the customer after a single click.
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        const { data: pendingPayment, error: pendingPaymentError } = await supabaseAdmin.from("payments")
+          .select("status,provider_order_id,amount")
+          .eq("id", payment.id)
+          .maybeSingle();
+        if (pendingPaymentError) throw pendingPaymentError;
+        if (pendingPayment?.status === "paid") return res.status(409).json({ message: "This booking is already paid." });
+        if (pendingPayment?.provider_order_id) {
+          return res.json({
+            success: true,
+            paymentId: payment.id,
+            orderId: pendingPayment.provider_order_id,
+            amount: amountPaise,
+            currency: "INR",
+            keyId: process.env.RAZORPAY_KEY_ID,
+            bookingNumber: booking.booking_number,
+          });
+        }
+      }
+      return res.status(503).json({ message: "Payment checkout is taking longer than expected. Please retry; your booking is safe." });
+    }
 
     let order;
     try {

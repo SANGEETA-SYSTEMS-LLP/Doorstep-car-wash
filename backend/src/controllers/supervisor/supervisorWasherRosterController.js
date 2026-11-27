@@ -107,7 +107,7 @@ export async function getSupervisorWasherRoster(req, res, next) {
         address: washer.current_address || null,
         acceptedAssignments: assignmentsByWasher.get(washer.id)?.size || 0,
         ...jobStats,
-        payoutMethod: payout ? isUpiPayout ? "UPI (RazorpayX)" : "Bank transfer (RazorpayX)" : "Not configured",
+        payoutMethod: payout ? isUpiPayout ? "UPI" : "Bank transfer" : "Not configured",
         payoutDestination: safePayoutDestination,
         payoutAccountUpdatedAt: payout?.updated_at || null,
         ...Object.fromEntries(Object.entries(earningStats).map(([key, value]) => [key, Number(value.toFixed(2))])),

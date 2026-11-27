@@ -160,7 +160,6 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='begin_finance_operation') THEN RAISE EXCEPTION 'Missing RPC begin_finance_operation'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='reconcile_finance_operation') THEN RAISE EXCEPTION 'Missing RPC reconcile_finance_operation'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='reserve_finance_operation') THEN RAISE EXCEPTION 'Missing RPC reserve_finance_operation'; END IF;
- IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='record_cod_payment_once') THEN RAISE EXCEPTION 'Missing RPC record_cod_payment_once'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='supervisor_assign_washer') THEN RAISE EXCEPTION 'Missing RPC supervisor_assign_washer'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='supervisor_add_washer') THEN RAISE EXCEPTION 'Missing RPC supervisor_add_washer'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='hash_service_otp') THEN RAISE EXCEPTION 'Missing RPC hash_service_otp'; END IF;
@@ -171,6 +170,12 @@ BEGIN
  IF to_regclass('public.supervisor_earnings') IS NULL THEN RAISE EXCEPTION 'Missing table supervisor_earnings'; END IF;
  IF to_regclass('public.supervisor_payout_accounts') IS NULL THEN RAISE EXCEPTION 'Missing table supervisor_payout_accounts'; END IF;
  IF to_regclass('public.supervisor_payout_operations') IS NULL THEN RAISE EXCEPTION 'Missing table supervisor_payout_operations'; END IF;
+ IF to_regclass('public.partner_payouts') IS NULL THEN RAISE EXCEPTION 'Missing table partner_payouts'; END IF;
+ IF to_regclass('public.partner_payout_approvals') IS NULL THEN RAISE EXCEPTION 'Missing table partner_payout_approvals'; END IF;
+ IF to_regclass('public.payout_transactions') IS NULL THEN RAISE EXCEPTION 'Missing table payout_transactions'; END IF;
+ IF to_regclass('public.payout_audit_logs') IS NULL THEN RAISE EXCEPTION 'Missing table payout_audit_logs'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='record_manual_payout_transaction') THEN RAISE EXCEPTION 'Missing RPC record_manual_payout_transaction'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='approve_partner_payout_booking') THEN RAISE EXCEPTION 'Missing RPC approve_partner_payout_booking'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='bookings' AND column_name='requires_supervisor') THEN RAISE EXCEPTION 'Missing column bookings.requires_supervisor'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='bookings' AND column_name='customer_hidden_at') THEN RAISE EXCEPTION 'Missing column bookings.customer_hidden_at'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payments' AND column_name='provider_method') THEN RAISE EXCEPTION 'Missing column payments.provider_method'; END IF;
@@ -178,5 +183,6 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='complete_booking_payment') THEN RAISE EXCEPTION 'Missing RPC complete_booking_payment'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='cancel_customer_booking') THEN RAISE EXCEPTION 'Missing RPC cancel_customer_booking'; END IF;
  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='service-photos' AND public=false) THEN RAISE EXCEPTION 'Private service-photos bucket missing'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='manual-payout-proofs' AND public=false) THEN RAISE EXCEPTION 'Private manual-payout-proofs bucket missing'; END IF;
 END;
 $$;

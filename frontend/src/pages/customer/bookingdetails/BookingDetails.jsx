@@ -50,7 +50,7 @@ function BookingDetails() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [bookingId]);
+  }, [bookingId, updateBooking]);
 
   if (loading) {
     return <div role="status" className="p-8">Loading booking...</div>;

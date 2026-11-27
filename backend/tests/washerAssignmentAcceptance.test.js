@@ -36,7 +36,10 @@ test("washer assignment acceptance requires a verified online washer and confirm
         LANGUAGE sql AS $$ SELECT $1 $$;
     `);
 
-    const sql = await readFile(new URL("../database/repair_washer_assignment_acceptance.sql", import.meta.url), "utf8");
+    await db.exec("ALTER TABLE bookings ADD COLUMN service_address text;");
+    await db.exec("ALTER TABLE washers ADD COLUMN current_address text, ADD COLUMN supervisor_id uuid;");
+
+    const sql = await readFile(new URL("../../supabase/migrations/20261016140000_repair_washer_assignment_acceptance.sql", import.meta.url), "utf8");
     await db.exec(sql);
     await db.exec(sql);
 

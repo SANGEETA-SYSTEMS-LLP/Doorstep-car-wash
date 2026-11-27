@@ -1,5 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { captureConsole } from "./helpers/captureConsole.js";
 import { validateCapturedPayment } from "../src/services/payments/paymentValidation.js";
 
 let completion;
@@ -61,10 +62,46 @@ function reset() {
 const payment = { id: "payment-id", booking_id: "booking-id", amount: 118 };
 const captured = { id: "pay_abcdef123456", method: "card", amount: 11800 };
 
-test("captured payment validation requires the exact requested payment ID", () => {
-  const order = { ...payment, provider_order_id: "order_abcdef123456" };
-  assert.equal(validateCapturedPayment({ ...captured, order_id: order.provider_order_id, currency: "INR", status: "captured" }, order, captured.id), undefined);
-  assert.throws(() => validateCapturedPayment({ ...captured, id: "pay_different123", order_id: order.provider_order_id, currency: "INR", status: "captured" }, order, captured.id), /does not match/);
+test("captured payment validation requires the exact requested payment ID", async () => {
+  const order = {
+    ...payment,
+    provider_order_id: "order_abcdef123456",
+  };
+
+  const razorpayOrder = {
+    id: order.provider_order_id,
+    currency: "INR",
+    amount: 11800,
+    status: "paid",
+    amount_due: 0,
+    amount_paid: 11800,
+  };
+
+  const validPayment = {
+    ...captured,
+    order_id: order.provider_order_id,
+    currency: "INR",
+    status: "captured",
+    captured: true,
+  };
+
+  assert.equal(
+    validateCapturedPayment(
+      validPayment,
+      order,
+      captured.id,
+      razorpayOrder
+    ),
+    undefined
+  );
+
+  const { entries } = await captureConsole(async () => assert.throws(
+    () => validateCapturedPayment(
+      { ...validPayment, id: "pay_different123" }, order, captured.id, razorpayOrder
+    ),
+    /does not match/
+  ));
+  assert.ok(entries.some(entry => entry.level === "error" && entry.args[0] === "Razorpay payment validation failed"));
 });
 
 test("payment completion keeps the database status and skips earning without a washer", async () => {
@@ -86,9 +123,10 @@ test("earning is created only after a washer is assigned", async () => {
 test("post-payment assignment errors do not turn a captured payment into failure", async () => {
   reset();
   assignmentFailure = new Error("temporary assignment outage");
-  const result = await completeCapturedBookingPayment(payment, captured);
+  const { result, entries } = await captureConsole(() => completeCapturedBookingPayment(payment, captured));
   assert.equal(result.postPaymentError, true);
   assert.equal(result.success, true);
+  assert.ok(entries.some(entry => entry.level === "error" && entry.args[0] === "Post-payment booking work needs reconciliation:"));
 });
 
 test("cancelled bookings start the late-capture refund and are not reassigned", async () => {

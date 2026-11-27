@@ -58,9 +58,9 @@ export async function getServiceCompletions(req, res, next) {
     }
 
     let bookingsQuery = db.from("bookings")
-      .select("id,booking_number,status,assigned_washer_id,latitude,longitude,service_address,scheduled_date,scheduled_start_time,service_completed_at,service_validated_at,total_amount")
+      .select("id,booking_number,customer_id,status,assigned_washer_id,latitude,longitude,service_address,scheduled_date,scheduled_start_time,service_completed_at,service_validated_at,customer_confirmed_at,customer_rejected_at,payment_hold_at,payment_hold_reason,total_amount")
       .not("service_completed_at", "is", null)
-      .in("status", ["service_completed", "customer_confirmed", "payment_completed", "closed"])
+      .in("status", ["service_completed", "customer_confirmed", "payment_completed", "closed", "disputed"])
       .order("service_completed_at", { ascending: false });
     if (scopedWasherIds) bookingsQuery = bookingsQuery.in("assigned_washer_id", scopedWasherIds);
     if (isSupervisor) bookingsQuery = boundQueryToSupervisorArea(bookingsQuery, req.supervisorArea);
@@ -69,6 +69,30 @@ export async function getServiceCompletions(req, res, next) {
 
     const scopedBookings = isSupervisor ? (bookings || []).filter(booking => isWithinSupervisorArea(booking, req.supervisorArea)) : bookings || [];
     const limitedBookings = scopedBookings.slice(0, 100);
+    const bookingIds = limitedBookings.map(booking => booking.id);
+    const canViewFinance = !isSupervisor;
+    const [disputeResult, washerEarningResult, supervisorEarningResult, paymentResult, holdEventResult] = bookingIds.length ? await Promise.all([
+      db.from("booking_service_disputes").select("id,booking_id,reason,status,created_at,resolution_note,resolved_at").in("booking_id", bookingIds).order("created_at", { ascending: false }),
+      canViewFinance ? db.from("washer_earnings").select("id,booking_id,washer_amount,supervisor_amount,platform_commission,status,created_at").in("booking_id", bookingIds) : Promise.resolve({ data: [], error: null }),
+      canViewFinance ? db.from("supervisor_earnings").select("id,booking_id,supervisor_id,supervisor_amount,status,created_at").in("booking_id", bookingIds) : Promise.resolve({ data: [], error: null }),
+      canViewFinance ? db.from("payments").select("id,booking_id,amount,status,paid_at").in("booking_id", bookingIds).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      canViewFinance ? db.from("booking_payment_hold_events").select("id,booking_id,actor_id,action,reason,created_at").in("booking_id", bookingIds).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+    ]) : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
+    for (const result of [disputeResult, washerEarningResult, supervisorEarningResult, paymentResult, holdEventResult]) if (result.error) throw result.error;
+    const latestByBooking = rows => new Map((rows || []).map(row => [row.booking_id, row]));
+    const disputeByBooking = new Map();
+    for (const dispute of disputeResult.data || []) if (!disputeByBooking.has(dispute.booking_id)) disputeByBooking.set(dispute.booking_id, dispute);
+    const washerEarningByBooking = latestByBooking(washerEarningResult.data);
+    const supervisorEarningByBooking = latestByBooking(supervisorEarningResult.data);
+    const holdEventsByBooking = new Map();
+    for (const event of holdEventResult.data || []) {
+      if (!holdEventsByBooking.has(event.booking_id)) holdEventsByBooking.set(event.booking_id, []);
+      holdEventsByBooking.get(event.booking_id).push(event);
+    }
+    const paidPaymentByBooking = new Map();
+    for (const payment of paymentResult.data || []) {
+      if (payment.status === "paid" && !paidPaymentByBooking.has(payment.booking_id)) paidPaymentByBooking.set(payment.booking_id, payment);
+    }
     const washerIds = [...new Set(limitedBookings.map(booking => booking.assigned_washer_id).filter(Boolean))];
     const { data: washers, error: washerError } = washerIds.length
       ? await db.from("washers").select("id,user_id").in("id", washerIds)
@@ -89,6 +113,11 @@ export async function getServiceCompletions(req, res, next) {
     res.json({ jobs: limitedBookings.map(booking => ({
       ...booking,
       washer: washerById.get(booking.assigned_washer_id) || null,
+      dispute: disputeByBooking.get(booking.id) || null,
+      payment: paidPaymentByBooking.get(booking.id) || null,
+      washer_earning: washerEarningByBooking.get(booking.id) || null,
+      supervisor_earning: supervisorEarningByBooking.get(booking.id) || null,
+      payment_hold_events: holdEventsByBooking.get(booking.id) || [],
     })) });
   } catch (error) { next(error); }
 }

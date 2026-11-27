@@ -86,7 +86,7 @@ test("active jobs sort by scheduled date and preserve related data", async () =>
   assert.equal(res.body.jobs[0].package.name, "Full wash");
   assert.deepEqual(calls[0].steps, [
     ["select", "*"],
-    ["in", "status", ["pending", "confirmed", "finding_washer", "washer_assigned", "washer_on_the_way", "washer_arrived", "otp_verified", "service_started", "service_completed"]],
+    ["in", "status", ["pending", "payment_completed", "confirmed", "finding_washer", "washer_assigned", "washer_on_the_way", "washer_arrived", "otp_verified", "service_started", "service_completed"]],
     ["order", "scheduled_date", { ascending: true }],
   ]);
 });
@@ -102,9 +102,22 @@ test("booking and address errors return failures instead of misleading empty lis
 });
 
 test("dashboard counts pending extra charges and the same escalation criteria", async () => {
+  const dashboardBookings = [
+    { id: "booking-1", latitude: 20.3, longitude: 85.8 },
+    { id: "booking-2", latitude: 20.4, longitude: 85.9 },
+    { id: "booking-3", latitude: 20.5, longitude: 86.0 },
+  ];
   const res = await invoke(getSupervisorDashboard, {
-    bookings: { count: 3 },
-    extra_charge_requests: { count: 5 },
+    bookings: { data: dashboardBookings },
+    extra_charge_requests: {
+      data: [
+        { id: "extra-1", booking: null },
+        { id: "extra-2", booking: null },
+        { id: "extra-3", booking: null },
+        { id: "extra-4", booking: null },
+        { id: "extra-5", booking: null },
+      ],
+    },
   });
   assert.equal(res.code, 200);
   assert.deepEqual(res.body.stats, { activeJobs: 3, escalations: 3, pendingExtraCharges: 5, completedToday: 3 });
@@ -116,10 +129,15 @@ test("dashboard counts pending extra charges and the same escalation criteria", 
 
 test("dashboard uses service completion timestamp and bounds the IST day", async () => {
   const res = await invoke(getSupervisorDashboard, {
-    bookings: call => call.steps.some(s => s[0] === "gte" && s[1] === "completed_at")
-      ? { error: { code: "42703", message: "column bookings.completed_at does not exist" } }
-      : { count: 2 },
-    extra_charge_requests: { count: 1 },
+    bookings: call => call.steps.some(s => s[0] === "gte" && s[1] === "service_completed_at")
+      ? {
+          data: [
+            { id: "completed-1", latitude: 20.3, longitude: 85.8 },
+            { id: "completed-2", latitude: 20.4, longitude: 85.9 },
+          ],
+        }
+      : { data: [] },
+    extra_charge_requests: { data: [{ id: "extra-1", booking: null }] },
   });
   assert.equal(res.code, 200);
   assert.equal(res.body.stats.completedToday, 2);

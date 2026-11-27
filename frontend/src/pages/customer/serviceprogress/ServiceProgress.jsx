@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useBooking } from "../../../context/BookingContext";
 import { getBookingById } from "../../../services/booking/bookingService";
@@ -10,21 +10,18 @@ function ServiceProgress() {
   const { booking, updateBooking, updateStatus } = useBooking();
   const washer = booking.washer;
   const navigate = useNavigate();
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [beforePhotos, setBeforePhotos] = useState([]);
   const [photoError, setPhotoError] = useState("");
-  const statusUpdater = useRef(updateStatus);
-  const bookingUpdater = useRef(updateBooking);
-  statusUpdater.current = updateStatus;
-  bookingUpdater.current = updateBooking;
+  const error = booking.databaseBookingId ? loadError : "Booking details are unavailable.";
   useEffect(() => {
     const bookingId = booking.databaseBookingId;
-    if (!bookingId) { setError("Booking details are unavailable."); return; }
+    if (!bookingId) return;
     let active = true;
     const applyBooking = (data) => {
       if (!active) return;
-      statusUpdater.current(data.status);
-      bookingUpdater.current({
+      updateStatus(data.status);
+      updateBooking({
         extra_charge: data.extra_charge,
         total_amount: data.total_amount,
         service_amount: data.service_amount,
@@ -40,10 +37,10 @@ function ServiceProgress() {
       ]);
       if (!active) return;
       if (bookingResult.status === "fulfilled") {
-        setError("");
+        setLoadError("");
         applyBooking(bookingResult.value);
       } else {
-        setError(bookingResult.reason?.message || "Unable to load booking.");
+        setLoadError(bookingResult.reason?.message || "Unable to load booking.");
       }
       if (photoResult.status === "fulfilled") {
         setBeforePhotos((photoResult.value.photos || []).filter(photo => photo.photo_type === "before"));
@@ -55,7 +52,7 @@ function ServiceProgress() {
     refresh();
     const timer = setInterval(refresh, 15000);
     return () => { active = false; clearInterval(timer); };
-  }, [booking.databaseBookingId, navigate]);
+  }, [booking.databaseBookingId, navigate, updateBooking, updateStatus]);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -82,7 +79,7 @@ function ServiceProgress() {
       <ExtraChargeRequests
         key={booking.databaseBookingId}
         bookingId={booking.databaseBookingId}
-        onBookingUpdate={data => bookingUpdater.current({
+        onBookingUpdate={data => updateBooking({
           extra_charge: data.extra_charge,
           total_amount: data.total_amount,
           service_amount: data.service_amount,

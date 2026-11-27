@@ -1,6 +1,7 @@
 import { supabaseAdmin as db } from "../../config/supabase.js";
 import { validWasherLocation, nearbyWasherCards } from "../../services/washer/washerLocationService.js";
 import { calculateDistanceKm } from "../../utils/distance.js";
+import { postalCodeFromAddress } from "../../services/supervisor/supervisorServiceArea.js";
 async function owner(req) {
   if (req.profile.role !== "washer") throw Object.assign(new Error("Washer access required."), {status:403});
   const {data,error} = await db.from("washers").select("id,current_address,is_active").eq("user_id",req.user.id).maybeSingle();
@@ -23,9 +24,11 @@ export async function saveProfileLocation(req,res,next) {
     const {latitude,longitude,address}=req.body;
     const result=await db.from("washer_locations").upsert({washer_id:washer.id,latitude,longitude,service_latitude:latitude,service_longitude:longitude,updated_at:new Date().toISOString()},{onConflict:"washer_id"});
     if(result.error) throw result.error;
-    const update=await db.from("washers").update({current_address:address.trim()}).eq("id",washer.id);
+    const pin = postalCodeFromAddress(req.body);
+    const completeAddress = [address.trim(), pin].filter(Boolean).join(", ");
+    const update=await db.from("washers").update({current_address:completeAddress}).eq("id",washer.id);
     if(update.error) throw update.error;
-    res.json({success:true,location:{latitude,longitude,address:address.trim()}});
+    res.json({success:true,location:{latitude,longitude,address:completeAddress}});
   }catch(error){next(error);}
 }
 export async function getNearbyWashers(req,res,next) {

@@ -1,0 +1,1 @@
+import{t as e}from"./apiClient-CU3sF9vM.js";async function t(){return(await e(`/account/offers`)).offers||[]}async function n(t){return(await e(`/account/offers/validate`,{method:`POST`,body:JSON.stringify(t)})).offer}export{n,t};

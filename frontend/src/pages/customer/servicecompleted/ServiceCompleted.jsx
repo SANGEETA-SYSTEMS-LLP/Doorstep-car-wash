@@ -21,13 +21,31 @@ function ServiceCompleted() {
   const [photoError, setPhotoError] = useState("");
   const [photoRefresh, setPhotoRefresh] = useState(0);
   const completed = ["customer_confirmed", "payment_completed", "closed", "completed"].includes(booking.status);
+  const disputed = booking.status === "disputed";
   const serviceValidated = Boolean(booking.service_validated_at);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState("");
+  const [showReport, setShowReport] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [reportReason, setReportReason] = useState("");
+  const [reportError, setReportError] = useState("");
   async function confirm() {
     if (confirming) return; setConfirming(true); setConfirmError("");
     try { const result = await apiRequest(`/customer/bookings/${booking.databaseBookingId}/confirm-service`, {method:"POST"}); updateStatus(result.booking.status); }
     catch (err) { setConfirmError(err.message); } finally { setConfirming(false); }
+  }
+  async function reportIssue(event) {
+    event.preventDefault();
+    if (reporting) return;
+    setReporting(true); setReportError("");
+    try {
+      const result = await apiRequest(`/customer/bookings/${booking.databaseBookingId}/reject-service`, {
+        method: "POST",
+        body: JSON.stringify({ reason: reportReason.trim() }),
+      });
+      updateStatus(result.booking?.status || "disputed");
+    } catch (err) { setReportError(err.message || "Unable to report this service issue."); }
+    finally { setReporting(false); }
   }
   const updateStatusRef = useRef(updateStatus);
 
@@ -85,7 +103,7 @@ function ServiceCompleted() {
       active = false;
       supabase.removeChannel(channel);
     };
-  }, [booking.databaseBookingId]);
+  }, [booking.databaseBookingId, booking.package, booking.vehicle, booking.washer, updateBooking]);
 
   useEffect(() => {
     const bookingId = booking.databaseBookingId;
@@ -140,10 +158,20 @@ function ServiceCompleted() {
           onError={setPhotoError}
         />
 
-        <ValidationStatus completed={completed} />
+        <ValidationStatus completed={completed} disputed={disputed} />
         {completed && booking.databaseBookingId && booking.status !== "payment_completed" && <CompletionPayment bookingId={booking.databaseBookingId} onPaid={updateStatus} />}
         {confirmError && <p role="alert" className="mt-4 text-red-700">{confirmError}</p>}
-        {!completed && booking.databaseBookingId && (serviceValidated ? <button disabled={confirming} onClick={confirm} className="mt-5 rounded-xl bg-green-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{confirming ? "Confirming…" : "Confirm service received"}</button> : <p role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Your washer has uploaded the service photos. They will be available for confirmation after the washer completes the photo review.</p>)}
+        {disputed && <p role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Your report is with Admin for review. Partner earnings and payouts are on hold until the dispute is resolved.</p>}
+        {!completed && !disputed && booking.databaseBookingId && (serviceValidated ? <div className="mt-5 space-y-3">
+          <button disabled={confirming} onClick={confirm} className="rounded-xl bg-green-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{confirming ? "Confirming…" : "Confirm service completed"}</button>
+          {!showReport && <button type="button" onClick={() => setShowReport(true)} className="ml-2 rounded-xl border border-red-200 px-5 py-3 font-semibold text-red-700">Report a problem</button>}
+          {showReport && <form onSubmit={reportIssue} className="rounded-2xl border border-red-200 bg-white p-4">
+            <label htmlFor="service-issue-reason" className="block text-sm font-semibold text-slate-800">What was not completed successfully?</label>
+            <textarea id="service-issue-reason" required minLength={5} maxLength={1000} value={reportReason} onChange={event => setReportReason(event.target.value)} className="mt-2 min-h-24 w-full rounded-xl border border-slate-300 p-3 text-sm" />
+            {reportError && <p role="alert" className="mt-2 text-sm text-red-700">{reportError}</p>}
+            <div className="mt-3 flex flex-wrap gap-2"><button disabled={reporting} className="rounded-xl bg-red-700 px-5 py-3 font-semibold text-white disabled:opacity-50">{reporting ? "Sending…" : "Submit issue and hold payment"}</button><button type="button" disabled={reporting} onClick={() => { setShowReport(false); setReportError(""); }} className="rounded-xl border border-slate-300 px-5 py-3 font-semibold text-slate-700 disabled:opacity-50">Cancel</button></div>
+          </form>}
+        </div> : <p role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Your washer has uploaded the service photos. They will be available for confirmation after the service review.</p>)}
         {["customer_confirmed", "payment_completed", "closed", "completed"].includes(booking.status) && <Link to="/customer/rate-service" className="mt-5 inline-block rounded-xl bg-green-600 px-6 py-3 text-white">Rate your service</Link>}
       </main>
     </div>

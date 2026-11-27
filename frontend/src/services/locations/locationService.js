@@ -3,7 +3,7 @@ import { apiRequest } from "../core/api";
 import { coordinates } from "./maps";
 
 export function checkCoverage(location) {
-  return apiRequest("/locations/coverage?" + new URLSearchParams({ latitude: location.latitude, longitude: location.longitude }));
+  return apiRequest("/locations/coverage?" + new URLSearchParams({ latitude: location.latitude, longitude: location.longitude, postalCode: location.postalCode || "" }));
 }
 function requireUser(userId) {
   if (!userId) throw new Error("Please sign in to manage addresses.");

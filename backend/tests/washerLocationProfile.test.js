@@ -7,7 +7,7 @@ mock.module("../src/config/supabase.js",{namedExports:{supabaseAdmin:{from(table
 }}}});
 const {validWasherLocation,nearbyWasherCards,saveSignupWasherLocation}=await import("../src/services/washer/washerLocationService.js");
 const {saveProfileLocation,getNearbyWashers}=await import("../src/controllers/washer/washerLocationProfileController.js");
-const location={latitude:20,longitude:85,address:"123 Main Street, Test City"};
+const location={latitude:20,longitude:85,address:"123 Main Street, Test City 751001"};
 const washer={id:"washer",user_id:"user",is_active:true,is_verified:true,service_radius_km:5,rating:4.5,jobs_completed:20,current_address:"Private home address",location:{latitude:20,longitude:85,updated_at:"2026-10-16T00:00:00Z"}};
 test("nearby results filter invalid, unverified and out-of-radius washers without exposing coordinates or addresses",()=>{
  const cards=nearbyWasherCards([washer,{...washer,is_verified:false},{...washer,is_active:false},{...washer,location:null},{...washer,location:{latitude:22,longitude:85}}],20,85);
