@@ -1,4 +1,5 @@
 import { createPaymentOrder, verifyOnlinePayment } from "../../../services/payments/paymentService";
+import { retryPaymentVerification } from "./paymentVerificationRetry";
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
@@ -31,11 +32,12 @@ export async function openRazorpayPayment(savedBooking, completeBooking, onError
     order_id: order.orderId,
     handler: async (response) => {
       try {
-        await verifyOnlinePayment({
+        const verification = {
           razorpay_order_id: response.razorpay_order_id,
           razorpay_payment_id: response.razorpay_payment_id,
           razorpay_signature: response.razorpay_signature,
-        });
+        };
+        await retryPaymentVerification(verifyOnlinePayment, verification);
         await completeBooking(savedBooking);
       } catch (error) {
         onError(error.message || "Unable to verify payment. Please contact support before retrying.");
