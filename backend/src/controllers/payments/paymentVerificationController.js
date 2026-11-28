@@ -5,12 +5,16 @@ import { completeCapturedBookingPayment } from "../../services/payments/complete
 import crypto from "node:crypto";
 
 export async function verifyPayment(req, res) {
+  let verifiedOrderId;
+  let verifiedPaymentId;
   try {
     const {
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
     } = req.body || {};
+    verifiedOrderId = razorpay_order_id;
+    verifiedPaymentId = razorpay_payment_id;
 
     if (typeof razorpay_order_id !== "string" || !/^order_[A-Za-z0-9]{6,64}$/.test(razorpay_order_id)
       || typeof razorpay_payment_id !== "string" || !/^pay_[A-Za-z0-9]{6,64}$/.test(razorpay_payment_id)
@@ -47,9 +51,34 @@ export async function verifyPayment(req, res) {
       return res.status(400).json({ success: false, message: "Invalid payment signature." });
     }
 
+    // The Razorpay modal may report a transient callback issue after the
+    // webhook already committed the capture. Return the durable result for
+    // this exact provider payment instead of asking the customer to retry a
+    // completed checkout.
+    if (payment.status === "paid") {
+      if (payment.provider_payment_id !== razorpay_payment_id) {
+        return res.status(409).json({ success: false, message: "This order was completed with a different payment. Contact support before retrying." });
+      }
+      return res.json({
+        success: true,
+        bookingId: payment.booking?.id || payment.booking_id,
+        status: payment.booking?.status || "payment_completed",
+        paymentStatus: "paid",
+        message: "Payment completed successfully. Your booking is awaiting washer assignment.",
+      });
+    }
+
     const razorpay = getRazorpay();
-    const captured = await razorpay.payments.fetch(razorpay_payment_id);
-    const razorpayOrder = await razorpay.orders.fetch(razorpay_order_id);
+    const [captured, razorpayOrder] = await Promise.all([
+      razorpay.payments.fetch(razorpay_payment_id),
+      razorpay.orders.fetch(razorpay_order_id),
+    ]);
+    if (captured?.status === "authorized" && captured?.captured !== true) {
+      return res.status(503).json({
+        success: false,
+        message: "Payment authorization is still processing. Keep this booking open; we are checking for capture.",
+      });
+    }
     validateCapturedPayment(captured, payment, razorpay_payment_id, razorpayOrder);
 
     const completion = await completeCapturedBookingPayment(payment, captured);
@@ -78,6 +107,35 @@ export async function verifyPayment(req, res) {
       status: Number.isInteger(error.status) ? error.status : undefined,
       message: typeof error.message === "string" ? error.message : undefined,
     });
+
+    // A timeout can occur after the completion RPC committed. Reconcile the
+    // exact order/payment pair from the durable row before replying with an
+    // error, so the UI never invites a second charge for an already-paid job.
+    if (verifiedOrderId && verifiedPaymentId) {
+      try {
+        const customerId = await customerIdForUser(req.user.id);
+        const { data: payment, error: lookupError } = await supabaseAdmin.from("payments")
+          .select("id,booking_id,customer_id,status,provider_payment_id,booking:bookings(id,status)")
+          .eq("provider_order_id", verifiedOrderId)
+          .maybeSingle();
+        if (lookupError) throw lookupError;
+        if (payment?.customer_id === customerId && payment.status === "paid"
+          && payment.provider_payment_id === verifiedPaymentId) {
+          return res.json({
+            success: true,
+            bookingId: payment.booking?.id || payment.booking_id,
+            status: payment.booking?.status || "payment_completed",
+            paymentStatus: "paid",
+            message: "Payment completed successfully. Your booking is awaiting washer assignment.",
+          });
+        }
+      } catch (reconciliationError) {
+        console.error("Payment verification reconciliation failed", {
+          name: typeof reconciliationError.name === "string" ? reconciliationError.name : "Error",
+          code: typeof reconciliationError.code === "string" ? reconciliationError.code : undefined,
+        });
+      }
+    }
 
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
       ? error.status

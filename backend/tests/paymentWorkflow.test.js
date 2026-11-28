@@ -12,6 +12,7 @@ let orders;
 let earnings;
 let captured;
 let razorpayOrder;
+let paymentFetchError;
 
 const db = {
   from(table) {
@@ -54,6 +55,7 @@ const razorpay = {
   payments: { fetch: async () => captured },
   orders: {
     create: async () => { orders++; return { id: orderId, amount: 50000, currency: "INR" }; },
+    all: async () => ({ items: [] }),
     fetch: async () => razorpayOrder,
     fetchPayments: async () => ({ count: 1, items: [captured] }),
   },
@@ -91,6 +93,11 @@ function reset() {
     currency: "INR",
     status: "paid",
   };
+  paymentFetchError = null;
+  razorpay.payments.fetch = async () => {
+    if (paymentFetchError) throw paymentFetchError;
+    return captured;
+  };
 }
 
 async function run(handler, extra = {}) {
@@ -113,6 +120,16 @@ test("payment order amount comes from the database and reuses an existing order"
   assert.equal(result.result.amount, 50000);
   assert.equal(result.result.orderId, orderId);
   assert.equal(orders, 0);
+});
+
+test("payment order reattaches an existing provider order after a lost response", async () => {
+  reset();
+  razorpay.orders.all = async () => ({ items: [{ id: orderId, amount: 50000, currency: "INR", notes: { payment_id: "payment-row" } }] });
+  const result = await run(createPaymentOrder);
+  assert.equal(result.status, 201);
+  assert.equal(result.result.orderId, orderId);
+  assert.equal(orders, 0);
+  assert.ok(calls.some(call => call.table === "payments" && call.steps.some(step => step[0] === "update" && step[1]?.provider_order_id === orderId)));
 });
 
 test("paid bookings cannot create another checkout order", async () => {
@@ -143,6 +160,43 @@ test("captured checkout uses the atomic completion RPC and preserves its booking
   assert.equal(result.result.paymentStatus, "paid");
   assert.ok(calls.some(call => call.rpc === "complete_booking_payment"));
   assert.equal(earnings, 0);
+});
+
+test("verification accepts the exact payment already committed by the webhook", async () => {
+  reset();
+  fixtures.payments = { data: {
+    id: "payment-row", status: "paid", amount: 500, customer_id: "customer-record",
+    provider_order_id: orderId, provider_payment_id: paymentId, booking_id: bookingId,
+    booking: { id: bookingId, status: "payment_completed" },
+  } };
+  const result = await run(verifyPayment, { body: { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature() } });
+  assert.equal(result.status, 200);
+  assert.equal(result.result.paymentStatus, "paid");
+  assert.equal(result.result.bookingId, bookingId);
+  assert.equal(calls.some(call => call.rpc === "complete_booking_payment"), false);
+});
+
+test("authorized payments remain pending and are not written as paid", async () => {
+  reset();
+  fixtures.payments = { data: { id: "payment-row", status: "created", amount: 500, customer_id: "customer-record", provider_order_id: orderId, booking_id: bookingId } };
+  captured = { ...captured, status: "authorized", captured: false };
+  const result = await run(verifyPayment, { body: { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature() } });
+  assert.equal(result.status, 503);
+  assert.match(result.result.message, /authorization is still processing/i);
+  assert.equal(calls.some(call => call.rpc === "complete_booking_payment"), false);
+});
+
+test("verification reconciles a transient error when the payment is durably paid", async () => {
+  reset();
+  paymentFetchError = Object.assign(new Error("provider timeout"), { code: "ECONNABORTED" });
+  fixtures.payments = { data: {
+    id: "payment-row", status: "paid", amount: 500, customer_id: "customer-record",
+    provider_order_id: orderId, provider_payment_id: paymentId, booking_id: bookingId,
+    booking: { id: bookingId, status: "payment_completed" },
+  } };
+  const result = await run(verifyPayment, { body: { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature() } });
+  assert.equal(result.status, 200);
+  assert.equal(result.result.paymentStatus, "paid");
 });
 
 test("verification rejects another customer before fetching or completing payment", async () => {

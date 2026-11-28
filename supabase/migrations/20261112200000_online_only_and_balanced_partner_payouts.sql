@@ -62,9 +62,12 @@ BEGIN
     RAISE EXCEPTION 'Invalid booking amount.' USING errcode = '22023';
   END IF;
 
+  -- A null-order reservation is a short checkout lease. Let the owning
+  -- provider request finish before another request can claim it; provider
+  -- calls are bounded to 20s in the backend.
   UPDATE public.payments SET status = 'failed', updated_at = now()
    WHERE booking_id = p_booking_id AND status = 'created'
-     AND provider_order_id IS NULL AND created_at <= now() - interval '2 minutes';
+     AND provider_order_id IS NULL AND updated_at <= now() - interval '30 seconds';
   SELECT * INTO p FROM public.payments
    WHERE booking_id = p_booking_id AND status IN ('created', 'paid')
    ORDER BY created_at DESC LIMIT 1 FOR UPDATE;

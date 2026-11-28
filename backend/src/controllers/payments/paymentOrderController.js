@@ -57,8 +57,8 @@ export async function createPaymentOrder(
       // Another request for this same booking may be creating the Razorpay
       // order. Wait briefly for it to attach the order instead of showing a
       // transient conflict to the customer after a single click.
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        await new Promise(resolve => setTimeout(resolve, 250));
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 500));
         const { data: pendingPayment, error: pendingPaymentError } = await supabaseAdmin.from("payments")
           .select("status,provider_order_id,amount")
           .eq("id", payment.id)
@@ -77,12 +77,23 @@ export async function createPaymentOrder(
           });
         }
       }
-      return res.status(503).json({ message: "Payment checkout is taking longer than expected. Please retry; your booking is safe." });
+      // The SQL function allows atomic recovery after the bounded provider
+      // request's lease expires. Never claim the payment has failed here.
+      return res.status(503).json({ message: "Payment checkout is still being prepared. Please retry in a moment; your booking is safe." });
     }
 
     let order;
+    const recoverProviderOrder = async () => {
+      const providerOrders = await razorpay.orders.all({ count: 100, receipt: booking.booking_number });
+      const matches = (providerOrders?.items || []).filter(candidate => candidate?.notes?.payment_id === payment.id
+        && candidate.amount === amountPaise && candidate.currency === "INR");
+      if (matches.length > 1) {
+        throw Object.assign(new Error("Multiple provider orders need payment reconciliation."), { status: 503 });
+      }
+      return matches[0] || null;
+    };
     try {
-      order = await razorpay.orders.create({
+      order = await recoverProviderOrder() || await razorpay.orders.create({
         amount:
           amountPaise,
 
@@ -93,6 +104,7 @@ export async function createPaymentOrder(
           booking.booking_number,
 
         notes: {
+          payment_id: payment.id,
           booking_id:
             booking.id,
 
@@ -101,11 +113,37 @@ export async function createPaymentOrder(
         },
       });
     } catch (providerError) {
-      const { error: releaseError } = await supabaseAdmin.from("payments")
-        .update({ status: "failed", updated_at: new Date().toISOString() })
-        .eq("id", payment.id).eq("status", "created").is("provider_order_id", null);
-      if (releaseError) console.error("Payment reservation release failed:", { code: releaseError.code });
-      throw providerError;
+      // A network timeout is ambiguous: Razorpay may have accepted the order
+      // even though its response did not reach us. Keep the reservation alive
+      // briefly so concurrent requests cannot create another provider order.
+      const ambiguousProviderOutcome = providerError.code === "ECONNABORTED"
+        || providerError.code === "ETIMEDOUT"
+        || providerError.code === "ECONNRESET"
+        || providerError.code === "ERR_CANCELED"
+        || providerError.code === "EAI_AGAIN"
+        || providerError.statusCode >= 500;
+      if (ambiguousProviderOutcome) {
+        try {
+          order = await recoverProviderOrder();
+        } catch (recoveryError) {
+          console.error("Payment order recovery failed:", { code: recoveryError.code, statusCode: recoveryError.statusCode });
+        }
+        if (order) {
+          // Rejoin the normal validation and payment-row attachment path below.
+        } else {
+          const { error: leaseError } = await supabaseAdmin.from("payments")
+            .update({ updated_at: new Date().toISOString() })
+            .eq("id", payment.id).eq("status", "created").is("provider_order_id", null);
+          if (leaseError) console.error("Payment reservation lease refresh failed:", { code: leaseError.code });
+          throw Object.assign(new Error("Payment provider is taking longer than expected. Retry this booking shortly."), { status: 503 });
+        }
+      } else {
+        const { error: releaseError } = await supabaseAdmin.from("payments")
+          .update({ status: "failed", updated_at: new Date().toISOString() })
+          .eq("id", payment.id).eq("status", "created").is("provider_order_id", null);
+        if (releaseError) console.error("Payment reservation release failed:", { code: releaseError.code });
+        throw providerError;
+      }
     }
     if (!/^order_[A-Za-z0-9]+$/.test(order?.id || "") || order.amount !== amountPaise || order.currency !== "INR") {
       await supabaseAdmin.from("payments").update({ status: "failed", updated_at: new Date().toISOString() })
@@ -115,10 +153,18 @@ export async function createPaymentOrder(
 
     const { data: updatedPayment, error: paymentError } = await supabaseAdmin.from("payments")
       .update({ provider_order_id: order.id, updated_at: new Date().toISOString() })
-      .eq("id", payment.id).eq("status", "created")
+      .eq("id", payment.id).eq("status", "created").is("provider_order_id", null)
       .select("id,status,amount,provider_order_id").maybeSingle();
     if (paymentError) throw paymentError;
-    if (!updatedPayment?.provider_order_id) throw new Error("The provider order could not be attached to its reserved payment.");
+    if (!updatedPayment?.provider_order_id) {
+      const { data: attachedPayment, error: attachedPaymentError } = await supabaseAdmin.from("payments")
+        .select("id,status,amount,provider_order_id").eq("id", payment.id).maybeSingle();
+      if (attachedPaymentError) throw attachedPaymentError;
+      if (attachedPayment?.provider_order_id) {
+        return res.json({ success: true, paymentId: attachedPayment.id, orderId: attachedPayment.provider_order_id, amount: amountPaise, currency: "INR", keyId: process.env.RAZORPAY_KEY_ID, bookingNumber: booking.booking_number });
+      }
+      throw Object.assign(new Error("The provider order could not be attached to its reserved payment."), { status: 503 });
+    }
 
     const { data: currentBooking, error: currentBookingError } = await supabaseAdmin.from("bookings")
       .select("status").eq("id", booking.id).eq("customer_id", customerId).maybeSingle();

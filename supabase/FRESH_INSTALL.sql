@@ -9056,7 +9056,7 @@ BEGIN
     RAISE EXCEPTION 'This booking is not eligible for online payment.' USING errcode='55000';
   END IF;
   IF b.total_amount IS NULL OR b.total_amount<=0 THEN RAISE EXCEPTION 'Invalid booking amount.' USING errcode='22023'; END IF;
-  UPDATE public.payments SET status='failed',updated_at=now() WHERE booking_id=p_booking_id AND status='created' AND provider_order_id IS NULL AND created_at<=now()-interval '2 minutes';
+  UPDATE public.payments SET status='failed',updated_at=now() WHERE booking_id=p_booking_id AND status='created' AND provider_order_id IS NULL AND updated_at<=now()-interval '30 seconds';
   SELECT * INTO p FROM public.payments WHERE booking_id=p_booking_id AND status IN ('created','paid') ORDER BY created_at DESC LIMIT 1 FOR UPDATE;
   IF NOT FOUND THEN
     INSERT INTO public.payments(booking_id,customer_id,amount,payment_method,status,provider)
@@ -9892,7 +9892,7 @@ BEGIN
 
   UPDATE public.payments SET status = 'failed', updated_at = now()
    WHERE booking_id = p_booking_id AND status = 'created'
-     AND provider_order_id IS NULL AND created_at <= now() - interval '2 minutes';
+     AND provider_order_id IS NULL AND updated_at <= now() - interval '30 seconds';
   SELECT * INTO p FROM public.payments
    WHERE booking_id = p_booking_id AND status IN ('created', 'paid')
    ORDER BY created_at DESC LIMIT 1 FOR UPDATE;

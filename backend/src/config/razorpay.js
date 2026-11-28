@@ -20,5 +20,8 @@ export function getRazorpay() {
   }
 
   client ??= new Razorpay({ key_id: keyId, key_secret: keySecret });
+  // Razorpay's Node SDK uses Axios without a default timeout. A stalled
+  // provider request otherwise holds the checkout reservation indefinitely.
+  client.api.rq.defaults.timeout = 20_000;
   return client;
 }
