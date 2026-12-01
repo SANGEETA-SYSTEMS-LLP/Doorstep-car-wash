@@ -74,12 +74,11 @@ export function assignWasherToBooking(
   bookingId,
   washerId
 ) {
-  const endpoint = `/supervisor/jobs/${bookingId}/assign`;
-  const options = { method: "POST", body: JSON.stringify({ washerId }) };
-  return apiRequest(endpoint, options).catch(async error => {
-    if (![502, 503, 504].includes(error.status)) throw error;
-    await new Promise(resolve => setTimeout(resolve, 500));
-    return apiRequest(endpoint, options);
+  // This POST creates a real washer offer. Never automatically replay it after
+  // an ambiguous gateway failure; the first request may already have committed.
+  return apiRequest(`/supervisor/jobs/${bookingId}/assign`, {
+    method: "POST",
+    body: JSON.stringify({ washerId }),
   });
 }
 export const acceptSupervisorBooking = id => apiRequest(`/supervisor/jobs/${encodeURIComponent(id)}/accept`, { method: "POST" });

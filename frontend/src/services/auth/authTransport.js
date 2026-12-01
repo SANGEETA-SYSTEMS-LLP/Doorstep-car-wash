@@ -12,6 +12,9 @@ export function createAuthFetch(supabaseUrl, fetchImpl, useProxy, onAuthRequest)
 
 export function loginErrorMessage(error) {
   if (error?.name === "AuthRateLimitError") return error.message;
+  if (error?.status === 401 && /invalid api key/i.test(error?.message || "")) {
+    return "Supabase rejected the API key. In frontend/.env, set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY from the same Supabase project (Project Settings → API), then restart the Vite dev server. Do not use the secret/service_role key in the frontend.";
+  }
   if (error?.status === 502 || error?.status === 503 || /bad gateway|upstream.*(?:reset|unavailable)/i.test(error?.message || "")) {
     return "Supabase Auth could not be reached. Check that VITE_SUPABASE_URL points to your active Supabase project, then restart the frontend server and try again.";
   }

@@ -30,5 +30,19 @@ export function requestLogger(req, res, next) {
     }));
   });
 
+  res.once("close", () => {
+    if (res.writableEnded) return;
+    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+    console.warn(JSON.stringify({
+      event: "http_request_closed_before_response",
+      request_id: req.requestId,
+      method: req.method,
+      path: req.logPath,
+      duration_ms: Number(durationMs.toFixed(2)),
+      ...(req.user?.id ? { user_id: req.user.id } : {}),
+      ...(req.profile?.role ? { role: req.profile.role } : {}),
+    }));
+  });
+
   next();
 }

@@ -108,15 +108,20 @@ export default function AdminDashboard() {
               Your operations at a glance. Open a workspace below to manage the day’s work.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={loading}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 self-start rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15 disabled:cursor-wait disabled:opacity-60 sm:self-auto"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} aria-hidden="true" />
-            {loading ? "Updating…" : "Refresh overview"}
-          </button>
+          <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+            <Link to="/admin/payouts" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-green-900 transition hover:bg-green-50 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-green-900">
+              <Banknote size={17} aria-hidden="true" /> Pay washers &amp; supervisors
+            </Link>
+            <button
+              type="button"
+              onClick={refresh}
+              disabled={loading}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15 disabled:cursor-wait disabled:opacity-60"
+            >
+              <RefreshCw size={16} className={loading ? "animate-spin" : ""} aria-hidden="true" />
+              {loading ? "Updating…" : "Refresh overview"}
+            </button>
+          </div>
         </div>
         <div className="relative mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/10 pt-5 text-xs text-slate-300">
           <span className="inline-flex items-center gap-2"><CheckCircle2 size={15} className="text-emerald-400" aria-hidden="true" />Workspace access verified</span>

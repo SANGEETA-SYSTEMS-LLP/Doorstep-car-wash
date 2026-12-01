@@ -34,14 +34,27 @@ export async function saveProfileLocation(req,res,next) {
 export async function getNearbyWashers(req,res,next) {
   try {
     const {latitude,longitude}=req.query;
+    const pin=typeof req.query.postalCode==="string"?req.query.postalCode.trim():"";
     if(typeof latitude!=="string" || typeof longitude!=="string" || calculateDistanceKm(latitude,longitude,latitude,longitude)===null) return res.status(400).json({message:"Select a valid booking location."});
+    if(!/^\d{6}$/.test(pin)) return res.status(400).json({message:"Select a valid six-digit service PIN code."});
+    const {data:supervisorProfiles,error:supervisorError}=await db.from("profiles").select("id")
+      .eq("role","supervisor").eq("is_active",true);
+    if(supervisorError) throw supervisorError;
+    const supervisorIds=(supervisorProfiles||[]).map(profile=>profile.id);
+    if(!supervisorIds.length) return res.json({washers:[]});
+    const {data:areas,error:areaError}=await db.from("supervisor_service_areas")
+      .select("supervisor_id,address").in("supervisor_id",supervisorIds);
+    if(areaError) throw areaError;
+    const matchingSupervisorIds=[...new Set((areas||[])
+      .filter(area=>postalCodeFromAddress(area.address)===pin).map(area=>area.supervisor_id))];
+    if(!matchingSupervisorIds.length) return res.json({washers:[]});
     const rows=[];
     for(let offset=0;;offset+=1000){
-      const {data,error}=await db.from("washers").select("id,user_id,rating,jobs_completed,status,is_active,is_verified,service_radius_km,location:washer_locations(latitude,longitude,updated_at)")
-        .eq("is_active",true).eq("is_verified",true).order("id").range(offset,offset+999);
+      const {data,error}=await db.from("washers").select("id,user_id,supervisor_id,current_address,rating,jobs_completed,status,is_active,is_verified,service_radius_km,location:washer_locations(latitude,longitude,updated_at)")
+        .in("supervisor_id",matchingSupervisorIds).eq("is_active",true).eq("is_verified",true).order("id").range(offset,offset+999);
       if(error) throw error; rows.push(...(data||[]));if(!data || data.length<1000)break;
     }
-    const cards=nearbyWasherCards(rows,Number(latitude),Number(longitude));
+    const cards=nearbyWasherCards(rows.filter(washer=>postalCodeFromAddress(washer.current_address)===pin),Number(latitude),Number(longitude));
     if(!cards.length)return res.json({washers:[]});
     const profiles=await db.from("profiles").select("id,full_name").in("id",cards.map(card=>card.userId)).eq("is_active",true);
     if(profiles.error) throw profiles.error;

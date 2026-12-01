@@ -110,7 +110,7 @@ export default function SelectLocation() {
           </div>
           <ServiceMap location={location} onSelect={saving ? undefined : selectPosition} className="h-[420px] rounded-b-2xl sm:h-[500px]" />
           <p className="p-4 text-sm text-slate-500">Click the map to move your service pin. The washer will navigate to this point.</p>
-          {coordinates(location) && <NearbyWashers latitude={location.latitude} longitude={location.longitude} />}
+          {coordinates(location) && <NearbyWashers latitude={location.latitude} longitude={location.longitude} postalCode={location.postalCode} />}
         </section>
         <form onSubmit={confirm} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
           <h2 className="text-xl font-bold">Confirm your service address</h2>

@@ -1,17 +1,7 @@
 # Supabase SQL run order
 
-The complete database source is restored and maintained under [`supabase/`](../supabase/README.md).
+For a **new empty Supabase project**, run every numbered schema file in ascending order, then `supabase/seed.sql`, and finally all three scripts in `supabase/verification/`. The [canonical README](../supabase/README.md) contains the exact file list. Each schema file is an independent transaction; stop if any file returns an error.
 
-For a **new empty Supabase project**:
+Every SQL file in `supabase/` is kept at or below 150 lines. Supabase provides the `auth` and `storage` schemas and the standard API roles required by the schema.
 
-1. Run `supabase/setup/*.sql` in numeric order (001–051).
-2. Run `supabase/migrations/*.sql` in filename order.
-3. Run `supabase/verification/verify_installation.sql`.
-4. Run `supabase/verification/verify_application_contract.sql`.
-5. Keep the app offline until all security/workflow SQL has succeeded; then configure authorized staff accounts and provider credentials.
-
-Optionally generate and run `supabase/FRESH_INSTALL.sql` as one file on a new empty project only. Stop on the first error.
-
-For an existing database, do not run the baseline or combined fresh installer. Compare the deployed schema and migration history, back up the database, and apply only reviewed missing forward migrations. One-off scripts that are not in the install chain are under `supabase/operations/` and must be reviewed individually.
-
-SQL has not been applied to hosted Supabase as part of this work.
+For an existing or live database, do not run the fresh-install snapshot. The former setup/migration files were removed from the workspace and the hosted database was not inspected or changed. Compare the deployed schema and migration ledger, back up the database, and prepare a reviewed forward-only migration from its real current state before upgrading.

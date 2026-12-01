@@ -1,25 +1,7 @@
-# Washer booking experience
+# Washer bookings and assignment
 
-Implemented screens: washer dashboard, incoming request cards, My Bookings list, booking detail and navigation contact actions.
+Washer offer acceptance and supervisor assignment use the atomic RPCs in the canonical Supabase schema at [`supabase/14_washer_assignment_functions.sql`](../supabase/14_washer_assignment_functions.sql). The workflow checks washer identity, active/verified/available state, fresh location, service radius, and overlapping assigned bookings. Assignment locks are bounded and conflicting requests are returned for refresh/retry rather than leaving requests waiting indefinitely.
 
-Incoming requests and assigned bookings come from authenticated Express endpoints. The backend resolves washers.user_id to washers.id, filters assignments by that record, excludes expired offers and only loads customer details for the resulting bookings. Direct detail URLs require assigned_washer_id to match the signed-in washer record. Inactive/missing washer accounts are rejected.
+Install new empty projects using [`supabase/README.md`](../supabase/README.md). For existing projects, review the actual schema and migration ledger and deploy a forward-only migration; do not run the fresh-install snapshot against existing data.
 
-Washer onboarding flow: complete registration, sign in, open Profile, and save bank or UPI payout details. Supervisor verification is also required before going online. The dashboard keeps incoming assignments hidden and blocks going online until both the saved payout destination and supervisor verification are present. The supervisor's available-washer list and the database assignment checks also exclude washers without a saved payout destination.
-
-The washer uploads before/after photos and completes the service checklist. Submitting the after photos moves the booking to `service_completed`, which is pending validation. Either the assigned washer or an authorized supervisor can validate the photos; validation moves the booking to `completed` for the customer, washer, and supervisor. The customer can view the uploaded photos and live completion status but cannot bypass staff validation. The lifecycle migration adds missing booking timestamp and validation metadata columns.
-
-Washer offer acceptance and supervisor assignment are installed by the ordered SQL chain under `supabase/migrations/`, ending with `20261016150000_carwash_payment_and_supervisor_assignment.sql`. It requires a saved payout destination and checks washer identity, active/verified/available state, fresh location, service radius, and overlapping assigned bookings. For an existing Supabase project, inspect migration history and apply only missing migrations in order. SQL in `supabase/operations/` is not part of the install chain. The current schema has no working-hour contract, so working-hours enforcement remains unimplemented.
-
-Cards show booking number, customer name and reference ID, phone links, vehicle/registration/colour/type, package and duration, schedule, complete address, customer notes, total, payment method/status and offer distance/expiry. They do not include service OTPs or payment provider secrets.
-
-Requests refresh through realtime events with a 10-second polling fallback. My Bookings displays the latest 100 assigned records with All/Active/Completed filters. Availability is saved to the washer record; going online first captures the current location, then continues sending location updates while the dashboard is open. Accepted jobs reload from the backend on detail/navigation URLs.
-
-## Separate IDs
-
-Customer IDs start CUS- and washer IDs start WSH-. The suffix is a stable base-36 encoding of the full account UUID (25 characters). The entire UUID is retained, so no truncation collisions are introduced. These display references are computed, not new database columns; existing records receive them automatically and UUID authorization is unchanged. A customer's ID stays the same across bookings, as does the washer's ID. Each booking retains its separate booking_number and database UUID.
-
-Customer IDs appear in the customer layout and washer booking cards. Washer IDs appear on the washer dashboard/details and customer tracking after assignment. References are not credentials or authorization tokens.
-
-## Verification
-
-Automated tests cover stable IDs, customer enrichment, washer ownership, rejected unauthorized detail lookups, inactive accounts, pending-offer filtering, and role/photo-gated service validation. Frontend build and focused lint pass. Live booking creation/acceptance still requires a test customer, eligible washer with skills/location, and working assignment RPCs. Apply the lifecycle migration before using arrival OTP and service validation. Google Maps rendering requires the configured browser key.
+The current schema has no working-hour contract, so working-hours enforcement remains unimplemented.

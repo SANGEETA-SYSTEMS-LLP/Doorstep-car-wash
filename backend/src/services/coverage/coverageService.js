@@ -25,21 +25,27 @@ export async function getPostalCodeCoverage(postalCode) {
   const matchingSupervisorIds = new Set((areas || [])
     .filter(area => postalCodeFromAddress(area.address) === pin)
     .map(area => area.supervisor_id));
-  if (!matchingSupervisorIds.size) return { available: false, hasSupervisor: false, hasWasher: false, postalCode: pin };
+  if (!matchingSupervisorIds.size) return {
+    available: false, hasSupervisor: false, hasWasher: false, postalCode: pin,
+    reason: `No active supervisor has configured service for PIN code ${pin}.`,
+  };
 
   const { data: washers, error: washerError } = await supabaseAdmin.from("washers")
     .select("id,supervisor_id,current_address,is_active,is_verified")
-    .in("supervisor_id", [...matchingSupervisorIds])
     .eq("is_active", true).eq("is_verified", true);
   if (washerError) throw washerError;
-  const hasWasher = (washers || []).some(washer => postalCodeFromAddress(washer.current_address) === pin);
+  const pinWashers = (washers || []).filter(washer => postalCodeFromAddress(washer.current_address) === pin);
+  const hasWasher = pinWashers.some(washer => matchingSupervisorIds.has(washer.supervisor_id));
+  const hasUnlinkedWasher = pinWashers.some(washer => !matchingSupervisorIds.has(washer.supervisor_id));
   return {
     available: hasWasher,
     hasSupervisor: true,
     hasWasher,
     postalCode: pin,
     mode: "postal_code",
-    reason: hasWasher ? null : `No verified washer linked to a supervisor is currently configured for PIN code ${pin}.`,
+    reason: hasWasher ? null : hasUnlinkedWasher
+      ? `A verified washer serves PIN code ${pin}, but is not linked to a supervisor serving this PIN. Ask that supervisor to link the existing washer from the Washers page.`
+      : `No active verified washer has PIN code ${pin} in its service address. Update the washer's service address and link it to a supervisor serving this PIN.`,
   };
 }
 

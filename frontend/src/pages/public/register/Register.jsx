@@ -9,7 +9,8 @@ import RegisterContent from "./RegisterContent";
 function Register() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const accountType = ["supervisor", "washer"].includes(params.get("role")) ? params.get("role") : "customer";
+  const initialAccountType = ["customer", "washer", "supervisor"].includes(params.get("role")) ? params.get("role") : "customer";
+  const [accountType, setAccountType] = useState(initialAccountType);
   const { register } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -112,7 +113,7 @@ function Register() {
   return (
     <RegisterContent
       address={address} setAddress={setAddress} locationBusy={locationBusy} setLocationBusy={setLocationBusy}
-      accountType={accountType}
+      accountType={accountType} setAccountType={setAccountType}
       showPassword={showPassword}
       setShowPassword={setShowPassword}
       showConfirm={showConfirm}

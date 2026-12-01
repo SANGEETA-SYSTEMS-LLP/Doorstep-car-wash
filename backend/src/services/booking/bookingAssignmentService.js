@@ -5,9 +5,9 @@ import {
 export async function assignWasherToBooking(
   bookingId
 ) {
-  // A successful online payment waits for supervisor review in this state.
-  // Never roll it back to pending while assignment is being prepared.
-  const { data: paymentCompletedBooking, error: paymentCompletedError } = await supabaseAdmin.from("bookings")
+  // A paid booking with an expired or declined supervisor offer returns to
+  // the supervisor queue; never turn it into an unpaid pending booking.
+  let { data: paymentCompletedBooking, error: paymentCompletedError } = await supabaseAdmin.from("bookings")
     .update({ requires_supervisor: true, updated_at: new Date().toISOString() })
     .eq("id", bookingId)
     .eq("status", "payment_completed")
@@ -15,6 +15,17 @@ export async function assignWasherToBooking(
     .select("id,status,assigned_washer_id")
     .maybeSingle();
   if (paymentCompletedError) throw paymentCompletedError;
+  if (!paymentCompletedBooking) {
+    const restored = await supabaseAdmin.from("bookings")
+      .update({ status: "payment_completed", requires_supervisor: true, updated_at: new Date().toISOString() })
+      .eq("id", bookingId)
+      .eq("status", "finding_washer")
+      .is("assigned_washer_id", null)
+      .select("id,status,assigned_washer_id")
+      .maybeSingle();
+    if (restored.error) throw restored.error;
+    paymentCompletedBooking = restored.data;
+  }
   if (paymentCompletedBooking) {
     return {
       assigned: false,

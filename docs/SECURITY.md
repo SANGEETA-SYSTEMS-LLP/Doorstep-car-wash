@@ -16,7 +16,7 @@ The repository now applies API security headers, strict frontend-origin checks, 
 10. Keep service-photo storage private. The backend should issue short-lived signed URLs only after checking booking ownership or assignment.
 11. Configure the payment provider webhook with the matching server-side webhook secret. Review payout permissions and run a controlled provider test before enabling live transfers.
 12. Follow the complete database run order in [`supabase/README.md`](../supabase/README.md). For an existing database, inspect the deployed migration history and apply only reviewed missing migrations; the final migration installs checkout reservation and payment completion. Resolve duplicate active payment rows before applying its unique index.
-13. The ordered migrations also install one-use customer offer enforcement. Resolve duplicate offer-code redemptions before applying that migration.
+13. The canonical SQL schema installs one-use customer offer enforcement. Validate its behavior against a staging Supabase project before production deployment.
 
 ## Local development
 

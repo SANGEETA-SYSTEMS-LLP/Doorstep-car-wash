@@ -12,6 +12,11 @@ export function allowRoles(...allowedRoles) {
 }
 
 export function restrictSuperAdminToPrimaryEmail(req, res, next) {
+  // The admin API is shared by the configured sub-admin workspace. Only the
+  // super-admin role is restricted to the primary admin identity; sub-admin
+  // identities are already validated against their configured email in
+  // requireAuth.
+  if (req.profile?.role === "sub_admin") return next();
   if (req.profile?.role !== "super_admin" || !isPrimaryAdminEmail(req.user?.email)) {
     return res.status(403).json({ message: "You do not have permission to access the admin console." });
   }

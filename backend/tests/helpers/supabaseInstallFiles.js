@@ -1,0 +1,16 @@
+export const supabaseInstallFiles = [
+  '01_types_and_sequences.sql',
+  '02a_identity_and_catalog_tables.sql','02b_identity_and_catalog_tables.sql',
+  '03a_booking_and_operations_tables.sql','03b_booking_and_operations_tables.sql',
+  '04a_washer_and_finance_tables.sql','04b_washer_and_finance_tables.sql',
+  '05_primary_and_unique_constraints.sql','06_foreign_key_constraints.sql','07_check_constraints.sql',
+  '08_identity_and_catalog_not_null_constraints.sql','09_booking_not_null_constraints.sql','10_washer_and_finance_not_null_constraints.sql','11_indexes.sql',
+  '12a_identity_and_shared_functions.sql','12b_identity_and_shared_functions.sql',
+  '13a_booking_lifecycle_functions.sql','13b_booking_lifecycle_functions.sql','13c_booking_lifecycle_functions.sql',
+  '14a_washer_assignment_functions.sql','14b_washer_assignment_functions.sql','14c_washer_assignment_functions.sql','14d_washer_assignment_functions.sql',
+  '15a_payment_and_refund_functions.sql','15b_payment_and_refund_functions.sql','16_finance_operations_functions.sql',
+  '17a_partner_payout_functions.sql','17b_partner_payout_functions.sql','17c_partner_payout_functions.sql',
+  '18_notifications_and_service_functions.sql','19_triggers.sql',
+  '20_customer_and_catalog_policies.sql','21_booking_and_support_policies.sql','22_washer_and_finance_policies.sql',
+  '23_storage_buckets.sql','24_table_grants.sql','25_function_grants.sql',
+];

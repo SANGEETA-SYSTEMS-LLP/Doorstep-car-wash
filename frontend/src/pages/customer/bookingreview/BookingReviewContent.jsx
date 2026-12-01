@@ -76,7 +76,7 @@ function BookingReviewContent({
                   </p>
 
                   <p className="mt-1 text-sm text-slate-500">
-                    Exterior + Interior Cleaning
+                    Exterior wash service · GST extra
                   </p>
                 </div>
 

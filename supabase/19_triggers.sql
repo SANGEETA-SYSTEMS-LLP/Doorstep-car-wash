@@ -1,0 +1,41 @@
+-- WashNow canonical schema section. Run in the numbered order from README.md.
+BEGIN;
+-- Application triggers
+CREATE TRIGGER create_profile_for_new_auth_user AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION handle_new_auth_user();
+CREATE TRIGGER booking_status_history_trigger AFTER INSERT OR UPDATE OF status ON bookings FOR EACH ROW EXECUTE FUNCTION log_booking_status();
+CREATE TRIGGER bookings_create_customer_notification_insert AFTER INSERT ON bookings FOR EACH ROW EXECUTE FUNCTION create_customer_booking_notification();
+CREATE TRIGGER bookings_create_customer_notification_status AFTER UPDATE OF status ON bookings FOR EACH ROW EXECUTE FUNCTION create_customer_booking_notification();
+CREATE TRIGGER bookings_notify_service_finance_eligibility AFTER UPDATE OF status, customer_confirmed_at, service_validated_at ON bookings FOR EACH ROW EXECUTE FUNCTION notify_service_finance_eligibility();
+CREATE TRIGGER bookings_require_online_payment BEFORE INSERT OR UPDATE OF payment_method ON bookings FOR EACH ROW EXECUTE FUNCTION require_online_booking_payment();
+CREATE TRIGGER bookings_updated_at BEFORE UPDATE ON bookings FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER partner_payouts_booking_eligibility AFTER UPDATE OF status, customer_confirmed_at, service_validated_at, payment_hold_at ON bookings FOR EACH ROW EXECUTE FUNCTION sync_manual_partner_payouts_trigger();
+CREATE TRIGGER release_washer_after_service_validation AFTER UPDATE OF status, service_validated_at ON bookings FOR EACH ROW WHEN (new.service_validated_at IS NOT NULL) EXECUTE FUNCTION release_washer_after_service_validation();
+CREATE TRIGGER customer_addresses_updated_at BEFORE UPDATE ON customer_addresses FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER customer_signup_address AFTER INSERT ON customers FOR EACH ROW EXECUTE FUNCTION save_customer_signup_address();
+CREATE TRIGGER customers_updated_at BEFORE UPDATE ON customers FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER extra_charge_requests_updated_at BEFORE UPDATE ON extra_charge_requests FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER block_legacy_finance_payouts BEFORE INSERT ON finance_operations FOR EACH ROW WHEN (new.kind = 'payout'::text) EXECUTE FUNCTION block_retired_partner_payouts();
+CREATE TRIGGER partner_payouts_after_legacy_release AFTER DELETE ON finance_payout_items FOR EACH ROW EXECUTE FUNCTION sync_manual_partner_payouts_after_legacy_release();
+CREATE TRIGGER partner_payouts_audit_creation AFTER INSERT ON partner_payouts FOR EACH ROW EXECUTE FUNCTION audit_manual_payout_creation();
+CREATE TRIGGER partner_payouts_immutable BEFORE DELETE OR UPDATE ON partner_payouts FOR EACH ROW EXECUTE FUNCTION protect_manual_payout_history();
+CREATE TRIGGER complete_confirmed_paid_booking AFTER INSERT OR UPDATE OF status ON payments FOR EACH ROW EXECUTE FUNCTION complete_confirmed_paid_booking();
+CREATE TRIGGER partner_payouts_payment_eligibility AFTER INSERT OR UPDATE OF status, amount ON payments FOR EACH ROW EXECUTE FUNCTION sync_manual_partner_payouts_trigger();
+CREATE TRIGGER payments_updated_at BEFORE UPDATE ON payments FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER payout_audit_logs_immutable BEFORE DELETE OR UPDATE ON payout_audit_logs FOR EACH ROW EXECUTE FUNCTION protect_manual_payout_history();
+CREATE TRIGGER payout_transactions_immutable BEFORE DELETE OR UPDATE ON payout_transactions FOR EACH ROW EXECUTE FUNCTION protect_manual_payout_history();
+CREATE TRIGGER profiles_release_held_supervisor_earnings AFTER UPDATE OF role, is_active ON profiles FOR EACH ROW EXECUTE FUNCTION release_held_supervisor_earnings_after_profile();
+CREATE TRIGGER profiles_updated_at BEFORE UPDATE ON profiles FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER service_packages_updated_at BEFORE UPDATE ON service_packages FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER service_zones_updated_at BEFORE UPDATE ON service_zones FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER services_updated_at BEFORE UPDATE ON services FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER societies_updated_at BEFORE UPDATE ON societies FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER partner_payouts_supervisor_earning_eligibility AFTER INSERT OR UPDATE OF status, supervisor_id, supervisor_amount ON supervisor_earnings FOR EACH ROW EXECUTE FUNCTION sync_manual_partner_payouts_trigger();
+CREATE TRIGGER block_legacy_supervisor_payouts BEFORE INSERT ON supervisor_payout_operations FOR EACH ROW EXECUTE FUNCTION block_retired_partner_payouts();
+CREATE TRIGGER support_tickets_set_updated_at BEFORE UPDATE ON support_tickets FOR EACH ROW EXECUTE FUNCTION set_support_ticket_updated_at();
+CREATE TRIGGER vehicles_updated_at BEFORE UPDATE ON vehicles FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER partner_payouts_washer_earning_eligibility AFTER INSERT OR UPDATE OF status, washer_amount ON washer_earnings FOR EACH ROW EXECUTE FUNCTION sync_manual_partner_payouts_trigger();
+CREATE TRIGGER washer_earnings_validate_new_partner_distribution BEFORE INSERT OR UPDATE OF gross_amount, washer_amount, supervisor_amount, platform_commission ON washer_earnings FOR EACH ROW WHEN (new.supervisor_amount > 0::numeric) EXECUTE FUNCTION validate_new_partner_earning_distribution();
+CREATE TRIGGER washers_release_held_supervisor_earnings AFTER UPDATE OF supervisor_id ON washers FOR EACH ROW EXECUTE FUNCTION release_held_supervisor_earnings_after_link();
+CREATE TRIGGER washers_updated_at BEFORE UPDATE ON washers FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+COMMIT;

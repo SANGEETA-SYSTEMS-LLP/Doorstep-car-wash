@@ -1,4 +1,4 @@
--- Run after the complete baseline + migration chain. Read-only assertions.
+-- Run after all numbered schema sections and seed.sql. Read-only assertions.
 DO $$
 DECLARE item text;
 BEGIN

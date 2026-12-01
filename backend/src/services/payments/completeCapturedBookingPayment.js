@@ -18,7 +18,7 @@ export async function completeCapturedBookingPayment(payment, captured) {
   if (error) {
     if (databaseUpdateRequired(error)) {
       throw Object.assign(
-        new Error("Payment completion needs a database update. Apply supabase/migrations/20261016150000_carwash_payment_and_supervisor_assignment.sql, then retry."),
+        new Error("Payment completion RPC is missing from the database. Initialize a new empty project with the ordered SQL files in supabase/README.md, or deploy a reviewed forward migration to an existing project."),
         { status: 503, cause: error },
       );
     }

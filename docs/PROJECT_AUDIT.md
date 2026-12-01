@@ -32,7 +32,7 @@ Status is based on source inspection, a read-only Supabase REST schema inspectio
 - booking_service_photos uses `photo_url`; lifecycle code now uses that field and signs stored photo paths for display.
 - Existing address-less bookings can still show Address unavailable in supervisor lists; new map bookings save address_id.
 - backend/src/services/washerJobService.js appears to be a misplaced frontend API wrapper importing a nonexistent ./api. Check usage before removal.
-- Extra-charge customer approval and booking-total update now use an authorization-checked atomic RPC defined in `supabase/migrations/20261013130000_make_extra_charge_approval_atomic.sql`; the migration has not been applied or verified against the live schema.
+- Extra-charge customer approval and booking-total update use an authorization-checked atomic RPC included in the canonical `supabase/13_booking_lifecycle_functions.sql`. The live database was not inspected as part of SQL consolidation.
 
 ## Completed in this batch
 
@@ -89,4 +89,4 @@ Replaced the washer dashboard, incoming request cards, jobs list and job detail 
 - Connected customer support to `/api/support/my` using the existing ticket schema and form components. Removed the unused competing support implementation and its conflicting migration before application.
 - Added Admin, Support and Accountant links to local test navigation. Staff console navigation now follows the active route, including cross-role local testing.
 - Frontend production build passes; bundle-size warning remains. Lint exits successfully with warnings. These checks do not replace authenticated browser or live database testing.
-- Google Maps browser key is still absent from frontend/.env. No live migrations were applied in this task.
+- Google Maps browser key is still absent from frontend/.env. No live database was changed in this task.

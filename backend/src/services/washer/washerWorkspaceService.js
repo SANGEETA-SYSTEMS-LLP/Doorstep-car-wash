@@ -78,11 +78,12 @@ export async function washerWorkspace(userId) {
   const payoutAccountConfigured = Boolean(payoutResult.data?.account_label && (payoutResult.data.destination_encrypted || payoutResult.data.fund_account_id));
   const offers = offersResult.data || [];
   const offerBookings = await records("bookings", offers.map(o => o.booking_id), bookingColumns);
-  const eligibleOffers = washer.is_verified && payoutAccountConfigured ? offers.filter(o => {
+  const eligibleOffers = offers.filter(o => {
     const booking = offerBookings.get(o.booking_id);
-    // Paid bookings stay in payment_completed while a supervisor's offer is pending.
-    return booking && !booking.assigned_washer_id && booking.status === "payment_completed";
-  }) : [];
+    // Supervisor offers move paid bookings to finding_washer before acceptance.
+    return payoutAccountConfigured && washer.is_verified && booking && !booking.assigned_washer_id
+      && ["payment_completed", "finding_washer"].includes(booking.status);
+  });
   const all = new Map((jobsResult.data || []).map(b => [b.id, b]));
   eligibleOffers.forEach(o => all.set(o.booking_id, offerBookings.get(o.booking_id)));
   const enriched = new Map((await hydrateWasherJobs([...all.values()], washer)).map(b => [b.id, b]));

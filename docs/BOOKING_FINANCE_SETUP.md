@@ -15,23 +15,17 @@
 - /admin/invoices and /accountant/invoices issue immutable service-invoice snapshots after completion. Customers can open their own invoice from booking details. Browser Print supports Save as PDF. These are service invoices, not GST tax invoices; refunds are separate ledger records.
 - /admin/reports and /accountant/reports generate bounded India-date reports and CSV exports. They show receipts, processed refunds, processed payouts and net cash movement; this is not an accrual or tax report.
 
-## Apply these NEW migrations
+## Supabase database setup
 
-Your previously applied database code remains useful. These files were created after that code and are still required, in this order:
-
-1. supabase/migrations/20261013150000_finance_operations.sql
-2. supabase/migrations/20261013151000_require_server_booking_writes.sql
-3. supabase/migrations/20261013152000_payment_idempotency.sql
-
-Deploy the updated backend with them. The second migration removes browser writes to bookings, so the matching backend endpoint must be running. The third fails if historical duplicate active payments or earnings exist: reconcile duplicates before adding the unique indexes; do not delete financial records blindly. These migrations were executed against an isolated PostgreSQL-compatible test database, not your hosted database.
+For a new empty project, install the canonical snapshot, seed catalog, and run verification scripts in the order documented in [`supabase/README.md`](../supabase/README.md). The previous setup and migration SQL files have been removed from this workspace.
 
 ## Backend configuration
 
-The current ordered SQL source under `supabase/migrations/` installs the payment completion and supervisor assignment RPCs in `20261016150000_carwash_payment_and_supervisor_assignment.sql`. It adds the payment-completed state where needed, reserves checkout atomically, and records capture before retryable assignment/earning work. Payment verification and the `payment.captured` webhook both use this function. A payment-completed booking stays in that status while supervisor assignment is pending; washer earnings are created only after a washer is assigned. The function locks the booking before its payment row to match cancellation and checkout reservation. For a new project, follow [`supabase/README.md`](../supabase/README.md). For an existing project, check migration history and apply only missing reviewed migrations.
+The canonical schema installs the payment completion and supervisor assignment RPCs. Checkout reserves payments atomically, and capture is recorded before retryable assignment/earning work. Payment verification and the `payment.captured` webhook use the same completion function. A payment-completed booking stays in that status while supervisor assignment is pending; washer earnings are created only after assignment. For a new project, follow [`supabase/README.md`](../supabase/README.md). For an existing project, do not run the fresh-install schema; inspect the deployed migration history and prepare a reviewed forward-only migration.
 
 Vercel runs the payment completion reconciler once a minute through `/api/cron/reconcile-payment-completions`. Set a strong private `CRON_SECRET` in the Vercel backend environment before deploying; Vercel sends it as a bearer token to the scheduled route. The standalone `backend/server.js` process also runs the reconciler every minute.
 
-Customer cancellation is available before service starts. It retains the recorded platform fee and returns the remaining captured online amount through Razorpay. The ordered SQL chain applies the cancellation/refund table and RPC before the payment-completion repair. In Razorpay webhook settings, enable `refund.processed` and `refund.failed` in addition to `payment.captured` so the cancellation ledger and customer history receive final refund status.
+Customer cancellation is available before service starts. It retains the recorded platform fee and returns the remaining captured online amount through Razorpay. The cancellation/refund tables and RPCs are included in the canonical schema. In Razorpay webhook settings, enable `refund.processed` and `refund.failed` in addition to `payment.captured` so the cancellation ledger and customer history receive final refund status.
 
 Online checkout retries after a booking has advanced to washer assignment or service are accepted by the final reservation RPC while cancelled/expired bookings and COD checkout remain protected.
 

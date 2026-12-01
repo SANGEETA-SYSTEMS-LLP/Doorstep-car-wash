@@ -2,8 +2,8 @@ import {
   supabaseAuth,
   supabaseAdmin,
 } from "../config/supabase.js";
-import { reconcileWasherSignup } from "../services/washer/washerSignupService.js";
-import { isConfiguredStaffEmail } from "../../../shared/adminAccess.mjs";
+import { reconcileSupervisorSignup, reconcileWasherSignup } from "../services/washer/washerSignupService.js";
+import { configuredStaffRoleForEmail, isConfiguredStaffEmail } from "../../../shared/adminAccess.mjs";
 
 export async function requireAuth(
   req,
@@ -80,10 +80,33 @@ export async function requireAuth(
       return res.status(403).json({ message: "This account is inactive. Contact support for help." });
     }
 
-    req.user = user;
-    req.profile = await reconcileWasherSignup(user, profile);
+    // These two staff identities are fixed by email. Repair legacy profiles
+    // created as customers and keep the role correct on every authenticated
+    // request; never trust user-editable auth metadata for staff privileges.
+    const configuredRole = configuredStaffRoleForEmail(user.email);
+    let authenticatedProfile = profile;
+    if (configuredRole && profile.role !== configuredRole) {
+      const { data: correctedProfile, error: roleError } = await supabaseAdmin
+        .from("profiles")
+        .update({ role: configuredRole })
+        .eq("id", user.id)
+        .select("id, full_name, phone, role, is_active")
+        .maybeSingle();
+      if (roleError) {
+        console.error("Configured staff role repair failed:", { code: roleError.code });
+        return res.status(503).json({ message: "Your staff profile could not be loaded. Please try again shortly." });
+      }
+      if (!correctedProfile) {
+        return res.status(503).json({ message: "Your staff profile could not be loaded. Please try again shortly." });
+      }
+      authenticatedProfile = correctedProfile;
+    }
 
-    if (["accountant", "sub_admin", "super_admin"].includes(req.profile.role) &&
+    req.user = user;
+    req.profile = await reconcileWasherSignup(user, authenticatedProfile);
+    req.profile = await reconcileSupervisorSignup(user, req.profile);
+
+    if (["sub_admin", "super_admin"].includes(req.profile.role) &&
         !isConfiguredStaffEmail(req.profile.role, user.email)) {
       return res.status(403).json({ message: "This staff dashboard is restricted to its configured account." });
     }

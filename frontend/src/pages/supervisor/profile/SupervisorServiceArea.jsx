@@ -78,7 +78,7 @@ export default function SupervisorServiceArea() {
       <p className="mt-2 text-sm leading-6 text-slate-600">Include your six-digit PIN code in the saved address. Customers can book anywhere in your PIN code when a verified washer linked to you serves the same PIN code.</p>
     </div>
     {routeLocation.state?.areaSetupRequired && <p role="status" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Save your service address and map pin to unlock the supervisor workspace.</p>}
-    {loadError && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{loadError} If the service area table is missing, apply <code>supabase/migrations/20261016150000_carwash_payment_and_supervisor_assignment.sql</code> in Supabase.</p>}
+    {loadError && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{loadError} If this is a database setup issue, initialize a new empty project with the ordered SQL files in <code>supabase/README.md</code>, or ask an administrator to deploy a reviewed forward migration.</p>}
     <form onSubmit={save} className="space-y-4">
       <fieldset disabled={busy} className="space-y-4">
         <AddressSearch disabled={busy} onSelect={(point, result) => selectAddress(point, result)} onError={message => setError(message)} />

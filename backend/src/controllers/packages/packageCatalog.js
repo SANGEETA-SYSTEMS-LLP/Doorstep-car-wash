@@ -10,13 +10,14 @@ export function vehicleTypeCandidates(value) {
   return [value.trim()];
 }
 export const oneTimeTiers = [
-  { name: "Essential Exterior Wash", price: 100, description: "One exterior wash for one registered vehicle. GST is charged separately. Interior cleaning, vacuuming, polishing, and detailing are not included." },
-  { name: "Plus Exterior Wash", price: 130, description: "One enhanced exterior wash for one registered vehicle. GST is charged separately. Interior cleaning, vacuuming, polishing, and detailing are not included." },
-  { name: "Premium Exterior Wash", price: 150, description: "One premium exterior wash for one registered vehicle. GST is charged separately. Interior cleaning, vacuuming, polishing, and detailing are not included." },
+  { name: "Essential Exterior Wash", aliases: ["basic car wash"], price: 100, description: "One exterior wash for one registered vehicle. GST at 18% is charged separately." },
+  { name: "Plus Exterior Wash", aliases: ["interior cleaning"], price: 130, description: "One enhanced exterior wash for one registered vehicle. GST at 18% is charged separately." },
+  { name: "Premium Exterior Wash", aliases: ["complete detailing"], price: 150, description: "One premium exterior wash for one registered vehicle. GST at 18% is charged separately." },
 ];
 export function withCanonicalOneTimePrice(pack) {
-  const tier = oneTimeTiers.find(item => String(pack?.name || "").trim().toLowerCase() === item.name.toLowerCase());
-  return tier ? { ...pack, price: tier.price, description: tier.description } : pack;
+  const name = String(pack?.name || "").trim().toLowerCase();
+  const tier = oneTimeTiers.find(item => [item.name, ...(item.aliases || [])].some(alias => alias.toLowerCase() === name));
+  return tier ? { ...pack, name: tier.name, description: tier.description, price: tier.price, vehicle_type: "all vehicles" } : pack;
 }
 export const monthlyPrices = {
   hatchback: [399, 699, 999],

@@ -2,6 +2,7 @@ import { supabaseAdmin, getRazorpay } from "./paymentDependencies.js";
 import { customerIdForUser } from "./paymentDependencies.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const PAYMENT_RESERVATION_LEASE_MS = 30_000;
 
 export async function createPaymentOrder(
   req,
@@ -18,13 +19,13 @@ export async function createPaymentOrder(
 
     // The SQL RPC locks the booking row and reserves one payment row in the
     // same transaction. Cancellation uses the same booking-first lock order.
-    const { data: reservation, error: reservationError } = await supabaseAdmin.rpc("reserve_razorpay_payment_order", {
+    let { data: reservation, error: reservationError } = await supabaseAdmin.rpc("reserve_razorpay_payment_order", {
       p_booking_id: bookingId,
       p_customer_id: customerId,
     });
     if (reservationError) {
       if (["42883", "PGRST202"].includes(reservationError.code)) {
-        return res.status(503).json({ message: "Payment checkout needs a database update. Apply the ordered supabase/migrations SQL, then retry." });
+        return res.status(503).json({ message: "Payment checkout RPC is missing from the database. Initialize the current schema on a new empty project, or deploy a reviewed forward migration to an existing project." });
       }
       if (reservationError.code === "P0002") return res.status(404).json({ message: "Booking not found." });
       if (reservationError.code === "55000") {
@@ -41,7 +42,7 @@ export async function createPaymentOrder(
       || totalAmount <= 0 || !Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
       throw new Error("Payment reservation returned invalid booking details.");
     }
-    const payment = reservation?.payment;
+    let payment = reservation?.payment;
     if (!payment?.id) throw new Error("Payment reservation returned incomplete data.");
     if (payment.status === "paid") return res.status(409).json({ message: "This booking is already paid." });
     if (Number(payment.amount) !== totalAmount) return res.status(409).json({ message: "Existing payment amount needs reconciliation before checkout." });
@@ -54,13 +55,16 @@ export async function createPaymentOrder(
       return res.json({ success: true, paymentId: payment.id, orderId: payment.provider_order_id, amount: amountPaise, currency: "INR", keyId: process.env.RAZORPAY_KEY_ID, bookingNumber: booking.booking_number });
     }
     if (!reservation.created) {
-      // Another request for this same booking may be creating the Razorpay
-      // order. Wait briefly for it to attach the order instead of showing a
-      // transient conflict to the customer after a single click.
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        await new Promise(resolve => setTimeout(resolve, 500));
+      // A previous request may still be creating the provider order, or it may
+      // have died after reserving the row. Wait for the active provider call's
+      // lease to expire, then atomically ask the reservation RPC to recover it.
+      // The provider calls are bounded to 20s and the SQL lease is 30s, so this
+      // covers both a live request and a crashed/stale reservation safely.
+      const recoveryDeadline = Date.now() + 75_000;
+      while (!reservation.created && Date.now() < recoveryDeadline) {
+        await new Promise(resolve => setTimeout(resolve, 2_500));
         const { data: pendingPayment, error: pendingPaymentError } = await supabaseAdmin.from("payments")
-          .select("status,provider_order_id,amount")
+          .select("id,status,provider_order_id,amount,updated_at")
           .eq("id", payment.id)
           .maybeSingle();
         if (pendingPaymentError) throw pendingPaymentError;
@@ -68,7 +72,7 @@ export async function createPaymentOrder(
         if (pendingPayment?.provider_order_id) {
           return res.json({
             success: true,
-            paymentId: payment.id,
+            paymentId: pendingPayment.id,
             orderId: pendingPayment.provider_order_id,
             amount: amountPaise,
             currency: "INR",
@@ -76,10 +80,31 @@ export async function createPaymentOrder(
             bookingNumber: booking.booking_number,
           });
         }
+
+        payment = pendingPayment || payment;
+        const updatedAt = Date.parse(payment.updated_at || "");
+        const reservationLeaseExpired = payment.status === "failed"
+          || !Number.isFinite(updatedAt)
+          || Date.now() - updatedAt >= PAYMENT_RESERVATION_LEASE_MS;
+        if (reservationLeaseExpired) {
+          const recovered = await supabaseAdmin.rpc("reserve_razorpay_payment_order", {
+            p_booking_id: bookingId,
+            p_customer_id: customerId,
+          });
+          if (recovered.error) throw recovered.error;
+          reservation = recovered.data;
+          payment = reservation?.payment || payment;
+          if (payment.status === "paid") return res.status(409).json({ message: "This booking is already paid." });
+          if (payment.provider_order_id) {
+            return res.json({ success: true, paymentId: payment.id, orderId: payment.provider_order_id, amount: amountPaise, currency: "INR", keyId: process.env.RAZORPAY_KEY_ID, bookingNumber: booking.booking_number });
+          }
+        }
       }
-      // The SQL function allows atomic recovery after the bounded provider
-      // request's lease expires. Never claim the payment has failed here.
-      return res.status(503).json({ message: "Payment checkout is still being prepared. Please retry in a moment; your booking is safe." });
+      if (!reservation.created) {
+        // Never mark an in-flight or ambiguous payment failed just because a
+        // client-side wait ended. A later retry can safely continue recovery.
+        return res.status(503).json({ message: "Payment checkout is still being prepared. Please retry in a moment; your booking is safe." });
+      }
     }
 
     let order;

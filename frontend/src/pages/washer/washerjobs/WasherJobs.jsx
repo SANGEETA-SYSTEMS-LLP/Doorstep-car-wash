@@ -22,10 +22,12 @@ export default function WasherJobs() {
   const [actionError, setActionError] = useState("");
   const allJobs = (data?.jobs || []).filter(Boolean);
   const assignments = (data?.assignments || []).filter(offer => offer?.booking);
-  const jobs = filter === "Requests" ? assignments.map(offer => ({ ...offer.booking, assignment: offer })) : allJobs.filter(job => filter === "All"
-    || (filter === "Active" ? isActiveWasherJob(job) : isCompletedWasherJob(job)));
+  const requestJobs = assignments.map(offer => ({ ...offer.booking, assignment: offer }));
+  const jobs = filter === "Requests" ? requestJobs : filter === "All"
+    ? [...requestJobs, ...allJobs]
+    : allJobs.filter(job => filter === "Active" ? isActiveWasherJob(job) : isCompletedWasherJob(job));
   const counts = {
-    All: allJobs.length,
+    All: allJobs.length + assignments.length,
     Requests: assignments.length,
     Active: allJobs.filter(isActiveWasherJob).length,
     Completed: allJobs.filter(isCompletedWasherJob).length,
@@ -91,7 +93,7 @@ export default function WasherJobs() {
 
     {!loading && !error && jobs.length > 0 && <div className="grid items-start gap-5 xl:grid-cols-2">
       {jobs.map(booking => {
-        const assignment = filter === "Requests" ? booking.assignment : undefined;
+        const assignment = booking.assignment;
         return <WasherBookingCard key={booking.id} booking={booking} assignment={assignment} busy={busy === assignment?.id} onAccept={assignment ? () => respond(assignment, true) : undefined} onReject={assignment ? () => respond(assignment, false) : undefined} />;
       })}
     </div>}

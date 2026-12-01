@@ -61,6 +61,8 @@ async function createPaymentOrderWithRetry(bookingId) {
     try {
       return await createPaymentOrder(bookingId);
     } catch (error) {
+      const checkoutStillPreparing = /checkout is still being prepared/i.test(error.message || "");
+      if (checkoutStillPreparing) throw error;
       const checkoutPreparing = error.status === 409 && /already being prepared/i.test(error.message || "");
       const transient = !error.status || [502, 503, 504].includes(error.status);
       if ((!transient && !checkoutPreparing) || attempt >= delays.length) throw error;

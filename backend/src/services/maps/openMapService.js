@@ -58,10 +58,17 @@ async function geocode(endpoint,params) {
    const data=await geocodeFrom(primary,endpoint,params,provider);
    return Array.isArray(data) ? data : data.features || [];
   } catch(primaryError) {
-   if(configured)throw primaryError;
+   // Nominatim occasionally returns 5xx responses. A configured primary
+   // provider should still be allowed to fail over to Photon; otherwise a
+   // transient upstream outage reaches the customer as a 502.
+   if(primary.origin === new URL(FALLBACK_GEOCODING_BASE_URL).origin)throw primaryError;
    const fallback=new URL(FALLBACK_GEOCODING_BASE_URL);
-   const data=await geocodeFrom(fallback,endpoint,params,"photon");
-   return Array.isArray(data) ? data : data.features || [];
+   try {
+    const data=await geocodeFrom(fallback,endpoint,params,"photon");
+    return Array.isArray(data) ? data : data.features || [];
+   } catch {
+    throw Object.assign(new Error("Address search is temporarily unavailable. Please retry or enter your address manually."),{status:503});
+   }
   }
  } finally {pending=false;nextRequest=Date.now()+1100;}
 }

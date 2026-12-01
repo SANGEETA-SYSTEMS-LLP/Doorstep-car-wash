@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,readdir} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
-test('clean consolidated database installs and matches application contract',async()=>{
+import {supabaseInstallFiles} from './helpers/supabaseInstallFiles.js';
+test('canonical Supabase schema installs and matches application contract',async()=>{
  const db=new PGlite();
  try {
  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
@@ -11,16 +12,23 @@ test('clean consolidated database installs and matches application contract',asy
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  create publication supabase_realtime;
  `);
- for(const directory of ['setup','migrations']) {
-  const folder=new URL(`../../supabase/${directory}/`,import.meta.url);
-  for(const file of (await readdir(folder)).filter(f=>f.endsWith('.sql')).sort()) {
-   let sql=await readFile(new URL(file,folder),'utf8');
-   sql=sql.replace(/CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+"?pgcrypto"?\s*;/i,'');
-   try{await db.exec(sql);}catch(error){throw new Error(`${directory}/${file}: ${error.message}`);}
-  }
+ for(const file of supabaseInstallFiles){
+  let sql=await readFile(new URL(`../../supabase/${file}`,import.meta.url),'utf8');
+  // PGlite supplies gen_random_uuid but does not install Supabase's pgcrypto extension.
+  sql=sql.replace(/CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+pgcrypto\s*;/i,'');
+  await db.exec(sql);
  }
+ await db.exec(await readFile(new URL('../../supabase/seed.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../../supabase/verification/verify_installation.sql',import.meta.url),'utf8'));
- await db.exec(await readFile(new URL('../../supabase/verification/verify_application_contract.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../../supabase/verification/verify_application_contract_tables.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../../supabase/verification/verify_application_contract_workflows.sql',import.meta.url),'utf8'));
+ const payoutTrigger=(await db.query("select pg_get_functiondef('public.sync_manual_partner_payouts_trigger()'::regprocedure) as definition")).rows[0].definition;
+ assert.match(payoutTrigger,/TG_TABLE_NAME = 'bookings'[\s\S]*NEW\.id/);
+ assert.match(payoutTrigger,/payments[\s\S]*NEW\.booking_id/);
+ assert.doesNotMatch(payoutTrigger,/CASE\s+WHEN\s+TG_TABLE_NAME/i);
+ const assignmentConfig=(await db.query("select proconfig from pg_proc where oid='public.supervisor_assign_washer(uuid,uuid,uuid)'::regprocedure")).rows[0].proconfig;
+ assert.ok(assignmentConfig.includes('lock_timeout=5s'));
+ assert.ok(assignmentConfig.includes('statement_timeout=20s'));
  const contract=JSON.parse(await readFile(new URL('../../supabase/verification/application_contract.json',import.meta.url),'utf8'));
  const columns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='public'")).rows;
  for(const [table,fields] of Object.entries(contract.tables)){

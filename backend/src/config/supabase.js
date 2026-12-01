@@ -18,6 +18,26 @@ function assertConfiguredSecret(name, value) {
   }
 }
 
+// A Supabase request that never settles can leave the API request hanging until
+// the browser or Vite proxy closes the socket, which surfaces as ERR_EMPTY_RESPONSE.
+// Bound all backend Supabase calls so controllers and middleware can return a
+// normal, logged 5xx response instead.
+function fetchWithTimeout(input, init = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25_000);
+  const upstreamSignal = init.signal;
+  const abortFromUpstream = () => controller.abort(upstreamSignal.reason);
+  if (upstreamSignal?.aborted) abortFromUpstream();
+  else upstreamSignal?.addEventListener("abort", abortFromUpstream, { once: true });
+
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
+    clearTimeout(timeout);
+    upstreamSignal?.removeEventListener("abort", abortFromUpstream);
+  });
+}
+
+const supabaseGlobalOptions = { fetch: fetchWithTimeout };
+
 if (
   !supabaseUrl ||
   !supabaseAnonKey ||
@@ -35,6 +55,7 @@ export const supabaseAuth =
     supabaseUrl,
     supabaseAnonKey,
     {
+      global: supabaseGlobalOptions,
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -47,6 +68,7 @@ export const supabaseAdmin =
     supabaseUrl,
     supabaseServiceRoleKey,
     {
+      global: supabaseGlobalOptions,
       auth: {
         persistSession: false,
         autoRefreshToken: false,

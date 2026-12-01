@@ -48,7 +48,7 @@ export default function StaffConsoleLayout() {
   const location = useLocation();
   const isSupport = location.pathname.startsWith("/support");
   const isAccountant = profile?.role === "accountant";
-  const title = isSupport ? "Support Console" : profile?.role === "accountant" ? "Admin · Accounts" : "Admin Console";
+  const title = isSupport ? "Support Console" : "Admin Console";
 
   async function handleLogout() {
     try {
@@ -66,7 +66,7 @@ export default function StaffConsoleLayout() {
           <WashNowBrand to={isSupport ? "/support" : "/admin"} subtitle={title} />
         </div>
         <nav aria-label={`${title} navigation`} className="flex-1 space-y-1 overflow-y-auto p-3">
-          {!isSupport && isAccountant && <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Accounts and finance</p>}
+          {!isSupport && isAccountant && <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Finance</p>}
           {(isSupport ? [{ label: "Support tickets", path: "/support", icon: Users }] : isAccountant ? accountLinks : adminLinks).map(({ label, path, icon: Icon, end }) => (
             <NavLink
               key={path}

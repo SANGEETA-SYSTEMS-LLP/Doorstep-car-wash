@@ -25,9 +25,12 @@ function parsePaymentProof(req,res,next) {
 router.use(requireAuth);
 router.get("/invoices/:bookingId",getInvoice);
 router.get("/service-completions",allowRoles("accountant","sub_admin","super_admin","supervisor"),requireSupervisorServiceArea,getServiceCompletions);
+// These pages are explicitly part of the sub-admin workspace. Keep their
+// access separate from the finance-only refund and payout operations below.
+router.get("/invoice-settings",allowRoles("accountant","sub_admin","super_admin"),getInvoiceSettings);
+router.put("/invoice-settings",allowRoles("accountant","sub_admin","super_admin"),saveInvoiceSettings);
+router.get("/reports",allowRoles("accountant","sub_admin","super_admin"),getReport);
 router.use(requireFinanceRole);
-router.get("/invoice-settings",getInvoiceSettings);
-router.put("/invoice-settings",saveInvoiceSettings);
 router.get("/operations",listOperations);
 router.get("/service-failure-reports",listServiceFailureReports);
 router.get("/manual-payouts/export",exportManualPayouts);
@@ -40,5 +43,4 @@ router.post("/manual-payouts/:id/transactions",paymentActionRateLimit,parsePayme
 router.post("/operations",paymentActionRateLimit,createOperation);
 router.post("/operations/:id/reconcile",paymentActionRateLimit,reconcileOperation);
 router.post("/operations/:id/cancel",paymentActionRateLimit,cancelDraft);
-router.get("/reports",getReport);
 export default router;
