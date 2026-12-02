@@ -123,8 +123,8 @@ export async function createWasherEarning(
       ? booking.package[0]
       : booking.package;
 
-  const washerPercentage = Number(booking.washer_commission_percent_snapshot ?? packageData?.washer_commission_percent);
-  const supervisorPercentage = Number(booking.supervisor_commission_percent_snapshot ?? packageData?.supervisor_commission_percent ?? 0);
+  const washerPercentage = 60;
+  const supervisorPercentage = 15;
 
   if (
     !Number.isFinite(washerPercentage) || washerPercentage < 0 || washerPercentage > 100 ||

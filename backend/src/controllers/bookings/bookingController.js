@@ -53,9 +53,8 @@ export async function createBooking(req,res,next) {
   const {data:packageRates,error:packageRatesError}=await db.from("service_packages")
    .select("washer_commission_percent,supervisor_commission_percent").eq("id",bookingPackageId).single();
   if(packageRatesError)throw packageRatesError;
-  const washerCommissionPercent=Number(packageRates.washer_commission_percent);
-  const supervisorCommissionPercent=Number(packageRates.supervisor_commission_percent||0);
-  if(!Number.isFinite(washerCommissionPercent)||!Number.isFinite(supervisorCommissionPercent)||washerCommissionPercent<0||supervisorCommissionPercent<0||washerCommissionPercent+supervisorCommissionPercent>100)throw bad("This service package has invalid partner commission settings. Contact support.");
+  const washerCommissionPercent=60;
+  const supervisorCommissionPercent=15;
   const price=Number(pack.price);if(!Number.isFinite(price)||price<=0)throw bad("Invalid package price.");
   let promoDiscount = 0;
   let normalizedPromoCode = null;

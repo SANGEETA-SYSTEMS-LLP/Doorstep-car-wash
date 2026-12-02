@@ -59,7 +59,7 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 REVOKE ALL PRIVILEGES ON TABLE "public"."service_packages" FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE "public"."service_packages" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."service_zones" FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON TABLE "public"."service_zones" TO "service_role";
+GRANT INSERT, SELECT, UPDATE ON TABLE "public"."service_zones" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."services" FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE "public"."services" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."societies" FROM PUBLIC, anon, authenticated, service_role;
@@ -75,6 +75,7 @@ REVOKE ALL PRIVILEGES ON TABLE "public"."supervisor_service_areas" FROM PUBLIC, 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE "public"."supervisor_service_areas" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."support_tickets" FROM PUBLIC, anon, authenticated, service_role;
 GRANT INSERT, SELECT, UPDATE ON TABLE "public"."support_tickets" TO "authenticated";
+GRANT INSERT, SELECT, UPDATE ON TABLE "public"."support_tickets" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."vehicles" FROM PUBLIC, anon, authenticated, service_role;
 GRANT INSERT, SELECT, UPDATE ON TABLE "public"."vehicles" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."washer_availability" FROM PUBLIC, anon, authenticated, service_role;
@@ -85,6 +86,7 @@ GRANT INSERT, SELECT, UPDATE ON TABLE "public"."washer_locations" TO "service_ro
 REVOKE ALL PRIVILEGES ON TABLE "public"."washer_payout_accounts" FROM PUBLIC, anon, authenticated, service_role;
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."washer_payout_accounts" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."washer_settlements" FROM PUBLIC, anon, authenticated, service_role;
+GRANT INSERT, SELECT, UPDATE ON TABLE "public"."washer_settlements" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."washer_skills" FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL PRIVILEGES ON TABLE "public"."washers" FROM PUBLIC, anon, authenticated, service_role;
 GRANT INSERT, SELECT, UPDATE ON TABLE "public"."washers" TO "service_role";
