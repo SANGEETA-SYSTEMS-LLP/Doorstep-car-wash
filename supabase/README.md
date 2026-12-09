@@ -51,9 +51,14 @@ Run each file separately in this exact order:
 43. [`41_fix_washer_earnings_service_role_writes.sql`](41_fix_washer_earnings_service_role_writes.sql)
 44. [`42_fix_review_service_role_grants.sql`](42_fix_review_service_role_grants.sql)
 45. [`43_fix_customer_notification_service_role_grants.sql`](43_fix_customer_notification_service_role_grants.sql)
-46. [`verification/verify_installation.sql`](verification/verify_installation.sql)
-47. [`verification/verify_application_contract_tables.sql`](verification/verify_application_contract_tables.sql)
-48. [`verification/verify_application_contract_workflows.sql`](verification/verify_application_contract_workflows.sql)
+46. [`44_fix_monthly_supervisor_earnings.sql`](44_fix_monthly_supervisor_earnings.sql)
+47. [`47_monthly_wash_schedules.sql`](47_monthly_wash_schedules.sql)
+48. [`48_monthly_wash_service_workflow.sql`](48_monthly_wash_service_workflow.sql)
+49. [`49_deduplicate_one_time_wash_packages.sql`](49_deduplicate_one_time_wash_packages.sql)
+50. [`50_persist_monthly_wash_packages.sql`](50_persist_monthly_wash_packages.sql)
+51. [`verification/verify_installation.sql`](verification/verify_installation.sql)
+52. [`verification/verify_application_contract_tables.sql`](verification/verify_application_contract_tables.sql)
+53. [`verification/verify_application_contract_workflows.sql`](verification/verify_application_contract_workflows.sql)
 
 The schema expects Supabase-managed `auth` and `storage` schemas and standard `anon`, `authenticated`, and `service_role` roles. Configure the project URL, anon key, service role key, and payment provider secrets separately in the application environment.
 
@@ -81,7 +86,11 @@ If saving, editing, or deleting a customer address returns a generic error, run 
 
 If one-time wash prices still show old catalog amounts, deploy the updated backend and run [37_standardize_one_time_wash_prices.sql](37_standardize_one_time_wash_prices.sql) in the Supabase SQL Editor. It standardizes the three shared one-time tiers to ₹100, ₹130, and ₹150 for all vehicle types; checkout adds 18% GST separately.
 
-If payment checkout returns “Payment checkout is temporarily unavailable,” run [38_fix_payment_order_service_role_writes.sql](38_fix_payment_order_service_role_writes.sql) in the Supabase SQL Editor. The payment-order endpoint needs server-side UPDATE access to `provider_order_id`, `status`, and `updated_at` on `payments`; the migration does not grant browser access or change existing payment data.
+If the three shared one-time wash tiers appear multiple times in the catalog, run [49_deduplicate_one_time_wash_packages.sql](49_deduplicate_one_time_wash_packages.sql) after migration 37. It keeps one active row per tier and retires duplicate rows without deleting package records referenced by past bookings.
+
+To store monthly plans as package records and show them in the Admin catalog, run [50_persist_monthly_wash_packages.sql](50_persist_monthly_wash_packages.sql) after migration 49, then deploy the updated backend. It stores Basic, Standard, and Premium plans for hatchback, sedan, SUV, and luxury categories, marks them with `plan_washes` (4, 8, or 12), and keeps the existing per-wash schedule workflow.
+
+If payment checkout returns “Payment checkout is temporarily unavailable” with PostgreSQL `42501`, run [38_fix_payment_order_service_role_writes.sql](38_fix_payment_order_service_role_writes.sql) in the Supabase SQL Editor, then restart/redeploy the backend and retry the same booking. The reservation RPC requires server-side INSERT and limited UPDATE access to `payments`; attaching a Razorpay order requires UPDATE access to `provider_order_id`. Installation verification now checks these grants. The migration does not grant browser access or change existing payment data.
 
 If a supervisor-sent washer offer disappears before the washer can respond, deploy the updated backend and run [39_extend_supervisor_washer_offer_window.sql](39_extend_supervisor_washer_offer_window.sql) in the Supabase SQL Editor. It gives washers 5 minutes to respond and returns paid, unassigned bookings with no live offer to the supervisor queue so they can be offered again.
 
@@ -91,7 +100,13 @@ If customer service confirmation reports `permission denied for table washer_ear
 
 If submitting a customer review reports `permission denied for table reviews`, run [42_fix_review_service_role_grants.sql](42_fix_review_service_role_grants.sql) in the Supabase SQL Editor. The server review API needs INSERT and SELECT access; browser roles remain without direct review-table access.
 
-If customer notifications fail with PostgreSQL error `42501` on `customer_notifications`, run [43_fix_customer_notification_service_role_grants.sql](43_fix_customer_notification_service_role_grants.sql) in the Supabase SQL Editor. The backend needs SELECT and `read_at` UPDATE access; browser permissions remain unchanged.
+If customer notifications fail with PostgreSQL error `42501`, run [43_fix_customer_notification_service_role_grants.sql](43_fix_customer_notification_service_role_grants.sql) in the Supabase SQL Editor, then restart/redeploy the backend and reload the customer app. The API needs server-side SELECT on `customers` and `customer_notifications`, plus `read_at`-only UPDATE access. Browser roles receive no direct notification table access. Fresh-install verification checks these grants.
+
+If completed, paid monthly bookings show no supervisor commission, deploy the updated backend and run [44_fix_monthly_supervisor_earnings.sql](44_fix_monthly_supervisor_earnings.sql) in the Supabase SQL Editor. It grants the backend its required supervisor-ledger writes and repairs only eligible paid, validated, customer-confirmed bookings at the 15% supervisor rate. It does not change settled or in-flight payouts.
+
+To enable monthly plans to generate dated wash visits, run [`47_monthly_wash_schedules.sql`](47_monthly_wash_schedules.sql) in the Supabase SQL Editor before deploying the updated backend and frontend. It adds the isolated monthly schedule table and server-only grants; browser roles receive no direct table access.
+
+For existing monthly schedules, run [`48_monthly_wash_service_workflow.sql`](48_monthly_wash_service_workflow.sql) after migration 47 and deploy the updated backend and frontend. It enables washer acceptance, travel, arrival, before/after photos, wash progress, per-visit completion, and one review per monthly visit. Customers can view signed visit photos and rate/skip each completed monthly wash from booking details. Photos use the existing private `service-photos` bucket.
 
 If saving a vehicle or removing one from the customer list fails, run [36_fix_customer_vehicle_service_role_writes.sql](36_fix_customer_vehicle_service_role_writes.sql). The API needs server-side INSERT, SELECT, and UPDATE access to ehicles; browser roles remain revoked.
 

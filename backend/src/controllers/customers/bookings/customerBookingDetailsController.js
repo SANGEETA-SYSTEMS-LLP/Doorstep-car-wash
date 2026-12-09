@@ -15,7 +15,7 @@ export async function getCustomerBookingDetails(req, res) {
       return res.status(404).json({ message: "Booking not found." });
     }
 
-    const [vehicleResult, packageResult] = await Promise.all([
+    const [vehicleResult, packageResult, monthlyScheduleResult] = await Promise.all([
       booking.vehicle_id
         ? supabaseAdmin
           .from("vehicles")
@@ -30,10 +30,76 @@ export async function getCustomerBookingDetails(req, res) {
           .eq("id", booking.package_id)
           .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
+      supabaseAdmin.from("monthly_wash_schedules")
+        .select("id,wash_number,scheduled_date,scheduled_start_time,status,assigned_washer_id,review_skipped_at")
+        .eq("booking_id", booking.id).order("wash_number", { ascending: true }),
     ]);
 
     if (vehicleResult.error) throw vehicleResult.error;
     if (packageResult.error) throw packageResult.error;
+    if (monthlyScheduleResult.error) throw monthlyScheduleResult.error;
+
+    const monthlyVisits = monthlyScheduleResult.data || [];
+    const monthlyWasherIds = [...new Set(monthlyVisits.map(visit => visit.assigned_washer_id).filter(Boolean))];
+    const monthlyWasherResult = monthlyWasherIds.length
+      ? await supabaseAdmin.from("washers").select("id,user_id,rating,jobs_completed,status").in("id", monthlyWasherIds)
+      : { data: [], error: null };
+    if (monthlyWasherResult.error) throw monthlyWasherResult.error;
+    const monthlyWashers = new Map((monthlyWasherResult.data || []).map(record => [record.id, record]));
+    const monthlyWasherUserIds = [...new Set((monthlyWasherResult.data || []).map(record => record.user_id).filter(Boolean))];
+    const monthlyWasherProfilesResult = monthlyWasherUserIds.length
+      ? await supabaseAdmin.from("profiles").select("id,full_name,phone,avatar_url").in("id", monthlyWasherUserIds)
+      : { data: [], error: null };
+    if (monthlyWasherProfilesResult.error) throw monthlyWasherProfilesResult.error;
+    const monthlyWasherProfiles = new Map((monthlyWasherProfilesResult.data || []).map(profile => [profile.id, profile]));
+    const enrichedMonthlyVisits = monthlyVisits.map(visit => {
+      const assigned = monthlyWashers.get(visit.assigned_washer_id);
+      const profile = monthlyWasherProfiles.get(assigned?.user_id);
+      const canShareWasher = assigned && !["assigned", "pending_assignment", "cancelled"].includes(visit.status);
+      return {
+        ...visit,
+        photos: [],
+        review: null,
+        washer: canShareWasher ? {
+          id: assigned.id,
+          user_id: assigned.user_id,
+          referenceId: referenceId("WSH", assigned.user_id),
+          name: profile?.full_name || "Washer Partner",
+          phone: profile?.phone || null,
+          avatarUrl: profile?.avatar_url || null,
+          rating: assigned.rating,
+          totalJobs: assigned.jobs_completed,
+          availability: assigned.status,
+        } : null,
+      };
+    });
+
+    if (monthlyVisits.length) {
+      const [photoResult, reviewResult] = await Promise.all([
+        supabaseAdmin.from("monthly_wash_service_photos")
+          .select("id,schedule_id,photo_type,photo_url,created_at")
+          .in("schedule_id", monthlyVisits.map(visit => visit.id))
+          .order("created_at", { ascending: true }),
+        supabaseAdmin.from("reviews")
+          .select("id,monthly_schedule_id,rating,comment,created_at")
+          .eq("customer_id", booking.customer_id)
+          .in("monthly_schedule_id", monthlyVisits.map(visit => visit.id)),
+      ]);
+      if (photoResult.error) throw photoResult.error;
+      if (reviewResult.error) throw reviewResult.error;
+      const photosByVisit = new Map(monthlyVisits.map(visit => [visit.id, []]));
+      await Promise.all((photoResult.data || []).map(async photo => {
+        if (typeof photo.photo_url !== "string" || !new RegExp(`^monthly/${photo.schedule_id}/(before|after)/[\\w.-]+\\.(jpg|png|webp)$`, "i").test(photo.photo_url)) return;
+        const { data, error } = await supabaseAdmin.storage.from("service-photos").createSignedUrl(photo.photo_url, 600);
+        if (error) throw error;
+        photosByVisit.get(photo.schedule_id)?.push({ id: photo.id, photo_type: photo.photo_type, url: data.signedUrl, created_at: photo.created_at });
+      }));
+      const reviewsByVisit = new Map((reviewResult.data || []).map(review => [review.monthly_schedule_id, review]));
+      for (const visit of enrichedMonthlyVisits) {
+        visit.photos = photosByVisit.get(visit.id) || [];
+        visit.review = reviewsByVisit.get(visit.id) || (visit.review_skipped_at ? { skipped_at: visit.review_skipped_at } : null);
+      }
+    }
 
     const customerBooking = { ...booking };
     // Legacy service OTP hashes may still be present on existing database rows.
@@ -80,6 +146,7 @@ export async function getCustomerBookingDetails(req, res) {
         ...customerBooking,
         vehicle: vehicleResult.data,
         package: packageResult.data,
+        monthly_schedule: enrichedMonthlyVisits,
         washer,
       },
     });

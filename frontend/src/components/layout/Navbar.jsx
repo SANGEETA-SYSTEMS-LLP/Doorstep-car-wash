@@ -7,15 +7,15 @@ export { WashNowMark } from "./WashNowBrand";
 function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-[#f8faf9]">
-      <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:min-h-[4.5rem] sm:px-8 lg:px-10">
-        <Link to="/" className="group flex items-center gap-3" aria-label="WashNow home">
-          <WashNowMark />
+      <div className="mx-auto flex min-h-[4.75rem] max-w-7xl items-center justify-between gap-2 px-3 sm:min-h-20 sm:px-8 lg:px-10">
+        <Link to="/" className="group flex shrink-0 items-center gap-3 sm:gap-4" aria-label="WashNow home">
+          <WashNowMark className="h-14 w-14 sm:h-16 sm:w-16" />
 
-          <div>
-            <p className="text-base font-bold leading-5 tracking-tight text-slate-950 sm:text-lg">
+          <div className="flex -translate-y-0.5 flex-col justify-center sm:-translate-y-1">
+            <p className="text-lg font-bold leading-6 tracking-tight text-slate-950 sm:text-xl">
               WashNow
             </p>
-            <p className="mt-1 text-[10px] font-medium tracking-wide text-slate-500 sm:text-[11px]">
+            <p className="mt-0 whitespace-nowrap text-[10px] font-medium leading-4 tracking-wide text-slate-500 sm:text-[11px]">
               CARE THAT COMES TO YOU
             </p>
           </div>

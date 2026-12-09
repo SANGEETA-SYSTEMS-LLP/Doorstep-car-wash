@@ -26,6 +26,7 @@ import {
 import { validateService } from "../../controllers/serviceOperations/serviceValidationController.js";
 import { getSupervisorServiceArea, saveSupervisorServiceArea } from "../../controllers/supervisor/supervisorServiceAreaController.js";
 import { requireSupervisorServiceArea } from "../../services/supervisor/supervisorServiceArea.js";
+import { listSupervisorMonthlySchedules, assignMonthlyScheduleWasher } from "../../controllers/supervisor/supervisorMonthlyScheduleController.js";
 
 const router =
   express.Router();
@@ -98,6 +99,8 @@ router.patch(
 router.post("/jobs/:bookingId/accept", acceptSupervisorBooking);
 router.get("/operations", getOperations);
 router.get("/washer-roster", getSupervisorWasherRoster);
+router.get("/monthly-schedules", listSupervisorMonthlySchedules);
+router.post("/monthly-schedules/:scheduleId/assign", assignMonthlyScheduleWasher);
 router.post("/washers", addSupervisorWasher);
 router.post("/washers/link", linkSupervisorWasher);
 router.get("/washers/review", listWasherReviews);

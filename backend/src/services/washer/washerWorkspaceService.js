@@ -67,14 +67,16 @@ export async function hydrateWasherJobs(bookings, washer) {
 export async function washerWorkspace(userId) {
   const washer = await washerForUser(userId);
   const now = new Date().toISOString();
-  const [payoutResult, offersResult, jobsResult] = await Promise.all([
+  const [payoutResult, offersResult, jobsResult, monthlyResult] = await Promise.all([
     db.from("washer_payout_accounts").select("washer_id,account_label,destination_encrypted,fund_account_id").eq("washer_id", washer.id).maybeSingle(),
     db.from("booking_assignments").select("id, booking_id, washer_id, status, distance_km, expires_at, offered_at").eq("washer_id", washer.id).eq("status", "pending").gt("expires_at", now).order("offered_at", { ascending: true }),
     db.from("bookings").select(bookingColumns).eq("assigned_washer_id", washer.id).order("scheduled_date", { ascending: false }).limit(100),
+    db.from("monthly_wash_schedules").select("id,booking_id,wash_number,scheduled_date,scheduled_start_time,status,assigned_at,washer_accepted_at,washer_arrived_at,service_started_at,washing_completed_at,completed_at").eq("assigned_washer_id", washer.id).in("status", ["assigned", "accepted", "washer_on_the_way", "arrived", "service_started", "washing_complete", "completed"]).order("scheduled_date", { ascending: true }).limit(100),
   ]);
   if (payoutResult.error) throw payoutResult.error;
   if (offersResult.error) throw offersResult.error;
   if (jobsResult.error) throw jobsResult.error;
+  if (monthlyResult.error) throw monthlyResult.error;
   const payoutAccountConfigured = Boolean(payoutResult.data?.account_label && (payoutResult.data.destination_encrypted || payoutResult.data.fund_account_id));
   const offers = offersResult.data || [];
   const offerBookings = await records("bookings", offers.map(o => o.booking_id), bookingColumns);
@@ -87,7 +89,22 @@ export async function washerWorkspace(userId) {
   const all = new Map((jobsResult.data || []).map(b => [b.id, b]));
   eligibleOffers.forEach(o => all.set(o.booking_id, offerBookings.get(o.booking_id)));
   const enriched = new Map((await hydrateWasherJobs([...all.values()], washer)).map(b => [b.id, b]));
-  return { washer, payoutAccountConfigured, assignments: eligibleOffers.map(o => ({ ...o, booking: enriched.get(o.booking_id) })), jobs: (jobsResult.data || []).map(b => enriched.get(b.id)) };
+  const monthlyVisits = monthlyResult.data || [];
+  const monthlyBookings = await records("bookings", monthlyVisits.map(visit => visit.booking_id), bookingColumns);
+  const monthlyDetails = await hydrateWasherJobs([...monthlyBookings.values()], washer);
+  const detailById = new Map(monthlyDetails.map(booking => [booking.id, booking]));
+  const { data: monthlyPhotos, error: monthlyPhotoError } = monthlyVisits.length
+    ? await db.from("monthly_wash_service_photos").select("id,schedule_id,photo_type,photo_url,created_at").in("schedule_id", monthlyVisits.map(visit => visit.id)).order("created_at", { ascending: true })
+    : { data: [], error: null };
+  if (monthlyPhotoError) throw monthlyPhotoError;
+  const photosByVisit = new Map(monthlyVisits.map(visit => [visit.id, []]));
+  await Promise.all((monthlyPhotos || []).map(async photo => {
+    if (typeof photo.photo_url !== "string" || !new RegExp(`^monthly/${photo.schedule_id}/(before|after)/[\\w.-]+\\.(jpg|png|webp)$`, "i").test(photo.photo_url)) return;
+    const { data, error } = await db.storage.from("service-photos").createSignedUrl(photo.photo_url, 600);
+    if (error) throw error;
+    photosByVisit.get(photo.schedule_id)?.push({ id: photo.id, type: photo.photo_type, url: data.signedUrl, created_at: photo.created_at });
+  }));
+  return { washer, payoutAccountConfigured, assignments: eligibleOffers.map(o => ({ ...o, booking: enriched.get(o.booking_id) })), jobs: (jobsResult.data || []).map(b => enriched.get(b.id)), monthlyVisits: monthlyVisits.map(visit => ({ ...visit, photos: photosByVisit.get(visit.id) || [], booking: detailById.get(visit.booking_id) })) };
 }
 
 export async function washerBooking(userId, bookingId) {

@@ -1,10 +1,29 @@
 import { ArrowLeft, CalendarDays, Car, Clock3, MapPin, Phone, Star, UserRound } from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import Card from "./Card";
 import Info from "./Info";
 import Price from "./Price";
-import { Link } from "react-router-dom";
+import ServicePhotos from "../servicecompleted/ServicePhotos";
+import { createReview, skipReview } from "../../../services/reviews/reviewService";
 
 function BookingDetailsContent({ navigate, booking }) {
+  const routerNavigate = useNavigate();
+  const [ratings, setRatings] = useState({});
+  const [comments, setComments] = useState({});
+  const [busyVisit, setBusyVisit] = useState("");
+  const [reviewError, setReviewError] = useState("");
+  async function submitMonthlyReview(visit, skip = false) {
+    const rating = ratings[visit.id];
+    if (!skip && !rating) { setReviewError("Select a star rating for this wash first."); return; }
+    setBusyVisit(visit.id); setReviewError("");
+    try {
+      if (skip) await skipReview(booking.id, visit.id);
+      else await createReview(booking.id, { rating, comment: comments[visit.id] || "", monthlyScheduleId: visit.id });
+      routerNavigate(0);
+    } catch (error) { setReviewError(error.message || "Unable to save this review."); }
+    finally { setBusyVisit(""); }
+  }
   return (
     <div className="min-h-screen bg-slate-50 p-6 lg:p-8">
       <div className="mx-auto max-w-6xl">
@@ -73,6 +92,15 @@ function BookingDetailsContent({ navigate, booking }) {
                 value={booking.scheduled_time}
               />
             </Card>
+
+            {!!booking.monthly_schedule?.length && <Card title="Monthly wash schedule"><p className="mb-3 text-sm text-slate-600">Your confirmed visits, service photos, and reviews.</p><div className="space-y-5">{booking.monthly_schedule.map(visit => {
+              const beforePhotos = (visit.photos || []).filter(photo => photo.photo_type === "before");
+              const afterPhotos = (visit.photos || []).filter(photo => photo.photo_type === "after");
+              return <article key={visit.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span><strong>Wash {visit.wash_number}:</strong> {visit.scheduled_date} · {String(visit.scheduled_start_time).slice(0,5)}</span><span className="text-xs font-semibold capitalize text-slate-600">{visit.status.replaceAll("_", " ")}</span></div>
+                {visit.photos?.length > 0 && <ServicePhotos beforePhotos={beforePhotos} afterPhotos={afterPhotos} loading={false} error="" onRefresh={() => {}} onError={() => {}} />}
+                {visit.review ? <p className="mt-3 rounded-lg bg-green-50 p-3 text-sm font-semibold text-green-800">{visit.review.skipped_at ? "Review skipped." : <>Your review: {"★".repeat(visit.review.rating)}{"☆".repeat(5 - visit.review.rating)}{visit.review.comment ? ` · ${visit.review.comment}` : ""}</>}</p> : visit.status === "completed" && <div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="font-semibold text-slate-900">Review Wash {visit.wash_number}</p><div className="mt-2 flex gap-1" role="radiogroup" aria-label={`Rating for wash ${visit.wash_number}`}>{[1,2,3,4,5].map(star => <button key={star} type="button" aria-label={`${star} star${star === 1 ? "" : "s"}`} aria-pressed={ratings[visit.id] === star} onClick={() => setRatings(current => ({ ...current, [visit.id]: star }))} className={`text-2xl ${star <= (ratings[visit.id] || 0) ? "text-amber-500" : "text-slate-300"}`}>★</button>)}</div><textarea value={comments[visit.id] || ""} onChange={event => setComments(current => ({ ...current, [visit.id]: event.target.value }))} maxLength={5000} placeholder="Share your experience (optional)" className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm"/><div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={busyVisit === visit.id || !ratings[visit.id]} onClick={() => submitMonthlyReview(visit)} className="rounded-lg bg-green-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{busyVisit === visit.id ? "Saving…" : "Submit review"}</button><button type="button" disabled={busyVisit === visit.id} onClick={() => submitMonthlyReview(visit, true)} className="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-700 disabled:opacity-50">Skip review</button></div></div>}
+              </article>;
+            })}</div>{reviewError && <p role="alert" className="mt-3 text-sm text-red-700">{reviewError}</p>}</Card>}
 
             <Card title="Service Location">
               <div className="flex gap-3">
@@ -159,7 +187,7 @@ function BookingDetailsContent({ navigate, booking }) {
             </Card>
 
             {booking.washer && ["washer_assigned", "washer_on_the_way", "washer_arrived", "otp_verified", "service_started"].includes(booking.status) && <Link to="/customer/track-booking" className="flex min-h-12 items-center justify-center rounded-xl bg-green-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-green-800">Track your washer</Link>}
-            {booking.washer && ["service_completed", "customer_confirmed", "payment_completed", "closed", "completed"].includes(booking.status) && <Link to="/customer/service-completed" className="flex min-h-12 items-center justify-center rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800">View before and after photos</Link>}
+            {!booking.monthly_schedule?.length && booking.washer && ["service_completed", "customer_confirmed", "payment_completed", "closed", "completed"].includes(booking.status) && <Link to="/customer/service-completed" className="flex min-h-12 items-center justify-center rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800">View before and after photos</Link>}
           </div>
         </div>
       </div>

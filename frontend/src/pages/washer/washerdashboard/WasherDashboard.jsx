@@ -10,6 +10,7 @@ import { isActiveWasherJob, isCompletedWasherJob, getWasherJob, setWasherAvailab
 import { acceptAssignment, rejectAssignment } from "../../../services/booking/assignmentService";
 import { WASHER_LOCATION_REFRESH_MS } from "../../../services/washer/washerLocationConfig";
 import WasherBookingCard from "../../../components/washer/WasherBookingCard";
+import MonthlyWashWorkflowCard from "../../../components/washer/MonthlyWashWorkflowCard";
 
 const inProgressStatuses = ["washer_on_the_way", "washer_arrived", "otp_verified", "service_started"];
 
@@ -62,11 +63,14 @@ export default function WasherDashboard() {
   const navigate = useNavigate();
   const online = data?.washer?.status === "available";
   const jobs = data?.jobs || [];
-  const locationTracking = online || jobs.some(job => ["washer_assigned", "washer_on_the_way", "washer_arrived", "otp_verified", "service_started"].includes(job.status));
+  const monthlyVisits = data?.monthlyVisits || [];
   const active = jobs.filter(isActiveWasherJob);
-  const todayJobs = jobs.filter(job => job.scheduled_date === dateKey);
-  const pendingCount = jobs.filter(job => job.status === "washer_assigned").length;
-  const inProgressCount = jobs.filter(job => inProgressStatuses.includes(job.status)).length;
+  const activeMonthlyVisits = monthlyVisits.filter(visit => ["accepted", "washer_on_the_way", "arrived", "service_started", "washing_complete"].includes(visit.status));
+  const hasActiveWork = active.length > 0 || activeMonthlyVisits.length > 0;
+  const locationTracking = online || jobs.some(job => ["washer_assigned", "washer_on_the_way", "washer_arrived", "otp_verified", "service_started"].includes(job.status)) || activeMonthlyVisits.some(visit => ["washer_on_the_way", "arrived", "service_started"].includes(visit.status));
+  const todayJobs = jobs.filter(job => job.scheduled_date === dateKey).length + monthlyVisits.filter(visit => visit.scheduled_date === dateKey).length;
+  const pendingCount = jobs.filter(job => job.status === "washer_assigned").length + monthlyVisits.filter(visit => visit.status === "assigned").length;
+  const inProgressCount = jobs.filter(job => inProgressStatuses.includes(job.status)).length + activeMonthlyVisits.filter(visit => ["washer_on_the_way", "arrived", "service_started", "washing_complete"].includes(visit.status)).length;
   const summaryAvailable = Boolean(data);
   const nextJobs = jobs
     .filter(job => !isCompletedWasherJob(job))
@@ -80,7 +84,7 @@ export default function WasherDashboard() {
   useEffect(() => {
     if (!user?.id || !data || data.sessionUserId !== user.id) return;
     if (autoOnlineUser.current === user.id) return;
-    if (data.washer.status !== "offline" || !data.washer.is_verified || !data.payoutAccountConfigured || active.length) {
+    if (data.washer.status !== "offline" || !data.washer.is_verified || !data.payoutAccountConfigured || hasActiveWork) {
       autoOnlineUser.current = user.id;
       return;
     }
@@ -109,7 +113,7 @@ export default function WasherDashboard() {
       }
     })();
     return () => { current = false; };
-  }, [user?.id, data, active.length, refresh, setOnline]);
+  }, [user?.id, data, hasActiveWork, refresh, setOnline]);
 
   useEffect(() => {
     if (!locationTracking || !navigator.geolocation) return;
@@ -215,12 +219,12 @@ export default function WasherDashboard() {
         </div>
         <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:justify-end">
           <button onClick={() => { refresh(); earnings.refresh(); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15" aria-label="Refresh dashboard"><RefreshCw size={17} className={loading ? "animate-spin" : ""} />Refresh</button>
-          <button disabled={!data || (!online && (!data.washer.is_verified || !data.payoutAccountConfigured)) || Boolean(busy) || active.length > 0} onClick={toggle} className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 " + (online ? "bg-green-500 text-white hover:bg-green-400" : "bg-white text-slate-900 hover:bg-green-50")}><Power size={17} />{busy === "availability" ? "Updating..." : active.length ? "On a job" : online ? "Online · Go offline" : "Go online"}</button>
+          <button disabled={!data || (!online && (!data.washer.is_verified || !data.payoutAccountConfigured)) || Boolean(busy) || hasActiveWork} onClick={toggle} className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 " + (online ? "bg-green-500 text-white hover:bg-green-400" : "bg-white text-slate-900 hover:bg-green-50")}><Power size={17} />{busy === "availability" ? "Updating..." : hasActiveWork ? "On a job" : online ? "Online · Go offline" : "Go online"}</button>
         </div>
       </div>
       <div className="mt-7 flex flex-wrap items-center gap-2 border-t border-white/15 pt-5 text-sm">
         <span className={"h-2.5 w-2.5 rounded-full ring-2 ring-white/20 " + (online ? "bg-green-300" : "bg-slate-400")} />
-        <span className="font-semibold">{online ? "You’re online and ready for work" : active.length ? "You’re focused on an active job" : "You’re currently offline"}</span>
+        <span className="font-semibold">{online ? "You’re online and ready for work" : hasActiveWork ? "You’re focused on an active job" : "You’re currently offline"}</span>
         {locationTracking && <span className="text-xs text-green-100">Live location refreshes every 5 minutes.</span>}
         {!data?.washer?.is_verified && data && <span className="rounded-full bg-amber-300/15 px-3 py-1 text-xs font-semibold text-amber-100">Verification required to go online</span>}
       </div>
@@ -233,12 +237,14 @@ export default function WasherDashboard() {
     {loading && <p role="status" className="text-sm text-slate-500">Loading your work summary...</p>}
 
     <section aria-label="Daily work summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      <MetricCard icon={CalendarDays} label="Today's jobs" value={loading || !summaryAvailable ? "-" : todayJobs.length} detail="Scheduled for today" />
+      <MetricCard icon={CalendarDays} label="Today's jobs" value={loading || !summaryAvailable ? "-" : todayJobs} detail="Scheduled for today" />
       <MetricCard icon={Clock3} label="Pending jobs" value={loading || !summaryAvailable ? "-" : pendingCount} detail="Assigned, ready for travel" tone="amber" />
       <MetricCard icon={BriefcaseBusiness} label="In progress" value={loading || !summaryAvailable ? "-" : inProgressCount} detail="On the way or washing" tone="green" />
       <MetricCard icon={CheckCircle2} label="Completed jobs" value={loading || !summaryAvailable ? "-" : data?.washer?.jobs_completed || 0} detail="Your completed total" tone="green" />
       <MetricCard icon={Banknote} label="Today's earnings" value={dailyEarnings} detail={earnings.data ? `${formatCurrency(earnings.data.pending)} pending · ${formatCurrency(earnings.data.settled)} paid` : "Pending and paid totals"} tone="green" />
     </section>
+
+    {!!data?.monthlyVisits?.length && <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-green-700">Monthly plans</p><h2 className="mt-1 text-xl font-bold text-slate-950">Scheduled wash workflow</h2><p className="mt-1 text-sm text-slate-500">Accept each assigned visit and follow the steps in order.</p></div><div className="grid items-start gap-4 lg:grid-cols-2">{data.monthlyVisits.map(visit => <MonthlyWashWorkflowCard key={visit.id} visit={visit} onUpdated={refresh} />)}</div></section>}
 
     <section className="grid items-start gap-6 xl:grid-cols-[1.55fr_1fr]">
       <div className="space-y-4">

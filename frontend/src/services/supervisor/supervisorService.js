@@ -22,6 +22,17 @@ export function getSupervisorJobs() {
   );
 }
 
+export function getSupervisorMonthlySchedules() {
+  return apiRequest("/supervisor/monthly-schedules");
+}
+
+export function assignWasherToMonthlySchedule(scheduleId, washerId) {
+  return apiRequest(`/supervisor/monthly-schedules/${encodeURIComponent(scheduleId)}/assign`, {
+    method: "POST",
+    body: JSON.stringify({ washerId }),
+  });
+}
+
 export function getSupervisorEscalations() {
   return apiRequest(
     "/supervisor/escalations"

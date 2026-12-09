@@ -7,6 +7,7 @@ import usePaymentWorkflow from "../payment/usePaymentWorkflow";
 import { useBooking } from "../../../context/BookingContext";
 import { validateCustomerOffer } from "../../../services/customer/customerOfferService";
 import { getCheckoutPriceBreakdown, isGstInclusivePackage, GST_RATE_PERCENT } from "../../../services/payments/checkoutPricing";
+import { createMonthlyWashSchedule } from "../../../../../shared/monthlySchedule.mjs";
 
 function BookingReview() {
   const { booking, paymentError, processing, handlePayment } = usePaymentWorkflow();
@@ -14,12 +15,28 @@ function BookingReview() {
   const [offerCode, setOfferCode] = useState(booking.promoCode || "");
   const [offerError, setOfferError] = useState("");
   const [offerBusy, setOfferBusy] = useState(false);
+  const [scheduleConfirmed, setScheduleConfirmed] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
   const showOffers = booking.package?.billingPeriod === "monthly" || Boolean(booking.package?.washCount);
   const packagePrice = booking.package?.price || 0;
   const taxInclusive = isGstInclusivePackage(booking.package);
   const servicePrice = taxInclusive ? packagePrice * 100 / (100 + GST_RATE_PERCENT) : packagePrice;
   const offerDiscount = Number(booking.appliedOffer?.discountAmount || 0);
   const { discountAmount: discount, automaticDiscountAmount, offerDiscountAmount, taxAmount, totalAmount: total } = getCheckoutPriceBreakdown(packagePrice, offerDiscount, taxInclusive);
+  const monthlySchedule = booking.package?.billingPeriod === "monthly" && booking.package?.washCount
+    ? createMonthlyWashSchedule(booking.schedule?.date?.iso, booking.schedule?.time, booking.package.washCount)
+    : [];
+
+  async function continueToPayment() {
+    if (monthlySchedule.length && !scheduleConfirmed) {
+      setScheduleError("Please review and confirm all scheduled monthly washes before continuing.");
+      document.getElementById("monthly-schedule-confirm")?.focus();
+      return;
+    }
+    setScheduleError("");
+    updateBooking({ monthlyScheduleConfirmed: Boolean(monthlySchedule.length) });
+    await handlePayment({ monthlyScheduleConfirmed: monthlySchedule.length > 0 });
+  }
 
   useEffect(() => {
     if (showOffers) return;
@@ -103,6 +120,10 @@ function BookingReview() {
         <BookingReviewContent
           booking={booking}
           showOffers={showOffers}
+          monthlySchedule={monthlySchedule}
+          scheduleConfirmed={scheduleConfirmed}
+          scheduleError={scheduleError}
+          onScheduleConfirmed={value => { setScheduleConfirmed(value); setScheduleError(""); }}
           servicePrice={servicePrice}
           discount={discount}
           automaticDiscountAmount={automaticDiscountAmount}
@@ -119,7 +140,7 @@ function BookingReview() {
           taxAmount={taxAmount}
           paymentError={paymentError}
           processing={processing}
-          onContinue={handlePayment}
+          onContinue={continueToPayment}
           navigate={navigate}
         />
       </div>

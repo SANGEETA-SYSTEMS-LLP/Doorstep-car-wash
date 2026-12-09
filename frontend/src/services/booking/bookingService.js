@@ -2,7 +2,7 @@ import { apiRequest } from "../core/api";
 
 export async function createBooking({ userId, booking, requestId }) {
  if(!userId) throw new Error("Sign in to create a booking.");
- const result=await apiRequest("/customer/bookings",{method:"POST",body:JSON.stringify({requestId,addressId:booking.location?.addressId,vehicleId:booking.vehicle?.id,packageId:booking.package?.id,date:convertBookingDate(booking.schedule?.date),time:convertTimeTo24Hour(booking.schedule?.time),paymentMethod:booking.paymentMethod,promoCode:booking.promoCode || null})});
+ const result=await apiRequest("/customer/bookings",{method:"POST",body:JSON.stringify({requestId,addressId:booking.location?.addressId,vehicleId:booking.vehicle?.id,packageId:booking.package?.id,date:convertBookingDate(booking.schedule?.date),time:convertTimeTo24Hour(booking.schedule?.time),paymentMethod:booking.paymentMethod,promoCode:booking.promoCode || null,monthlyScheduleConfirmed:booking.monthlyScheduleConfirmed === true})});
  return result.booking;
 }
 

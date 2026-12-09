@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { supabaseAdmin as db } from "../../config/supabase.js";
 import { calculateOfferDiscount, customerOffers } from "../../services/customer/customerOfferService.js";
 import { ensureMonthlyWashPackages } from "../packages/monthlyPackageProvisioningController.js";
+import { monthlyTiers, normalizeVehicleType } from "../packages/packageCatalog.js";
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,7 +45,10 @@ export async function validateCustomerOffer(req, res, next) {
     if (virtualMonthlyId.test(packageId)) {
       let packageResponse;
       await ensureMonthlyWashPackages({ body: { vehicleId }, user: req.user }, { json(value) { packageResponse = value; } }, error => { throw error; });
-      selectedPackage = packageResponse?.packages?.find(item => item.id === packageId);
+      selectedPackage = packageResponse?.packages?.find(item => item.id === packageId || monthlyTiers.some(tier =>
+        item.plan_washes === tier.washes
+          && packageId === `monthly-${createHash("sha256").update(`${item.service_id}:${normalizeVehicleType(item.vehicle_type)}:${tier.washes}`).digest("hex").slice(0, 32)}`
+      ));
     } else {
       const packageResult = await db.from("service_packages").select("id,name,price,vehicle_type,is_active").eq("id", packageId).eq("is_active", true).maybeSingle();
       if (packageResult.error) throw packageResult.error;

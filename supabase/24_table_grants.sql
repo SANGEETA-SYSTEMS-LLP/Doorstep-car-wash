@@ -23,7 +23,8 @@ GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE "public"."bookings" TO "service_ro
 REVOKE ALL PRIVILEGES ON TABLE "public"."customer_addresses" FROM PUBLIC, anon, authenticated, service_role;
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE "public"."customer_addresses" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."customer_notifications" FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON TABLE "public"."customer_notifications" TO "authenticated";
+GRANT SELECT ON TABLE "public"."customer_notifications" TO "service_role";
+GRANT UPDATE (read_at) ON TABLE "public"."customer_notifications" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."customer_refund_accounts" FROM PUBLIC, anon, authenticated, service_role;
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."customer_refund_accounts" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."customers" FROM PUBLIC, anon, authenticated, service_role;
@@ -43,6 +44,10 @@ REVOKE ALL PRIVILEGES ON TABLE "public"."partner_payouts" FROM PUBLIC, anon, aut
 GRANT SELECT ON TABLE "public"."partner_payouts" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."payments" FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE "public"."payments" TO "service_role";
+-- Checkout reserves payment rows through a server-only SECURITY DEFINER RPC;
+-- the backend then attaches the provider order with a column-scoped update.
+GRANT INSERT, UPDATE (status, updated_at) ON TABLE "public"."payments" TO "service_role";
+GRANT UPDATE (provider_order_id) ON TABLE "public"."payments" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."payout_audit_logs" FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE "public"."payout_audit_logs" TO "service_role";
 REVOKE ALL PRIVILEGES ON TABLE "public"."payout_transactions" FROM PUBLIC, anon, authenticated, service_role;

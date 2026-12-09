@@ -8,6 +8,7 @@ const links = [
   ["Washers", "washers"],
   ["Supervisors", "supervisors"],
   ["Bookings", "bookings"],
+  ["Monthly wash schedules", "monthly-wash-schedules"],
   ["Societies", "societies"],
   ["Service areas", "zones"],
   ["Services", "services"],

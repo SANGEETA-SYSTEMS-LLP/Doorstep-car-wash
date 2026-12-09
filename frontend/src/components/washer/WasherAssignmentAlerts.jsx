@@ -11,18 +11,31 @@ export default function WasherAssignmentAlerts({ userId, data }) {
   useEffect(() => {
     if (!userId || !data || data.sessionUserId !== userId) return;
     const offers = data.assignments || [];
-    const ids = new Set(offers.map(offer => offer.id));
+    const monthlyVisits = (data.monthlyVisits || []).filter(visit => visit.status === "assigned");
+    const monthlyKey = visit => `monthly:${visit.id}:${visit.assigned_at || ""}`;
+    const ids = new Set([
+      ...offers.map(offer => `offer:${offer.id}`),
+      ...monthlyVisits.map(monthlyKey),
+    ]);
     if (seen.current.userId !== userId) {
       seen.current = { userId, ids: new Set() };
     }
-    const fresh = offers.filter(offer => !seen.current.ids.has(offer.id));
+    const freshOffers = offers.filter(offer => !seen.current.ids.has(`offer:${offer.id}`));
+    const freshVisits = monthlyVisits.filter(visit => !seen.current.ids.has(monthlyKey(visit)));
     for (const id of ids) seen.current.ids.add(id);
-    if (!fresh.length) return;
+    if (!freshOffers.length && !freshVisits.length) return;
 
-    const newest = fresh[fresh.length - 1];
+    const newestOffer = freshOffers[freshOffers.length - 1];
+    const newestVisit = freshVisits[freshVisits.length - 1];
+    const newest = newestVisit || newestOffer;
     const booking = newest.booking || {};
-    const title = fresh.length === 1 ? "New car wash job assigned" : `${fresh.length} new car wash jobs assigned`;
-    const detail = booking.package?.name || booking.booking_number || "Review the new washer assignment.";
+    const count = freshOffers.length + freshVisits.length;
+    const title = count === 1
+      ? newestVisit ? "Monthly wash service scheduled" : "New car wash job assigned"
+      : `${count} new car wash services assigned`;
+    const detail = newestVisit
+      ? `Wash ${newest.wash_number} · ${newest.scheduled_date} at ${String(newest.scheduled_start_time || "").slice(0, 5)}`
+      : booking.package?.name || booking.booking_number || "Review the new washer assignment.";
     setAlert({ id: newest.id, title, detail });
 
     if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {

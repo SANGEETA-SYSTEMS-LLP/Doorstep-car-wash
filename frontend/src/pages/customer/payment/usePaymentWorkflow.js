@@ -31,7 +31,7 @@ function usePaymentWorkflow() {
     navigate("/customer/finding-washer");
   };
 
-  const handlePayment = async () => {
+  const handlePayment = async ({ monthlyScheduleConfirmed = false } = {}) => {
     if (processingRef.current) return;
     if (!isPackageForVehicle(booking.package, booking.vehicle)) {
       setPaymentError("Your package does not match this vehicle. Choose a compatible package to continue.");
@@ -72,7 +72,7 @@ function usePaymentWorkflow() {
         savedBooking = await createBooking({
           userId: user.id,
           requestId: requestId.current.id,
-          booking: { ...booking, paymentMethod: "online" },
+          booking: { ...booking, monthlyScheduleConfirmed, paymentMethod: "online" },
         });
         setCreatedBooking(savedBooking);
         // Save the server booking id before opening payment, so a reload or

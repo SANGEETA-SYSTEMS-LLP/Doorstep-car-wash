@@ -47,6 +47,9 @@ const CustomerProfile = lazy(() => import("../pages/customer/customerprofile/Cus
 const WasherLayout = lazy(() => import("../components/layout/WasherLayout"));
 const WasherDashboard = lazy(() => import("../pages/washer/washerdashboard/WasherDashboard"));
 const WasherJobs = lazy(() => import("../pages/washer/washerjobs/WasherJobs"));
+const MonthlyWasherVisitDetails = lazy(() => import("../pages/washer/washermonthly/MonthlyWasherVisitDetails"));
+const MonthlyWasherNavigation = lazy(() => import("../pages/washer/washermonthly/MonthlyWasherNavigation"));
+const MonthlyWasherService = lazy(() => import("../pages/washer/washermonthly/MonthlyWasherService"));
 const WasherJobDetails = lazy(() => import("../pages/washer/washerjobdetails/WasherJobDetails"));
 const WasherNavigation = lazy(() => import("../pages/washer/washernavigation/WasherNavigation"));
 const WasherService = lazy(() => import("../pages/washer/washerservice/WasherService"));
@@ -297,6 +300,18 @@ function AppRoutes() {
 <Route
   path="jobs/:jobId/service"
   element={<WasherService />}
+/>
+<Route
+  path="monthly-visits/:visitId"
+  element={<MonthlyWasherVisitDetails />}
+/>
+<Route
+  path="monthly-visits/:visitId/navigation"
+  element={<MonthlyWasherNavigation />}
+/>
+<Route
+  path="monthly-visits/:visitId/service"
+  element={<MonthlyWasherService />}
 />
 <Route
   path="earnings"

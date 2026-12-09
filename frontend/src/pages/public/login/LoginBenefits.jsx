@@ -5,9 +5,11 @@ import Feature from "./Feature";
 function LoginBenefits() {
   return (
     <aside className="login-benefits-panel hidden min-h-screen bg-green-900 p-7 text-white sm:p-9 lg:flex lg:flex-col xl:p-12">
-        <WashNowBrand light />
+        <div className="flex w-full items-start">
+          <WashNowBrand light subtitle="Care that comes to you" />
+        </div>
 
-        <div className="login-benefits-content my-auto w-full max-w-xl py-8">
+        <div className="login-benefits-content my-auto w-full max-w-xl py-6">
           <p className="mb-5 w-fit border-y border-white/25 py-2 text-sm font-semibold">Professional doorstep car care</p>
 
           <p className="max-w-lg text-4xl font-bold leading-tight tracking-tight xl:text-5xl" aria-hidden="true">

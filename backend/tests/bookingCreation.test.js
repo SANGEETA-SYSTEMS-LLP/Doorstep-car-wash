@@ -48,6 +48,7 @@ test("booking applies CLEAN20 using the configured Premium Monthly Plan rule",as
  const discount=calculateOfferDiscount({code:"CLEAN20",servicePrice:1099,packageName:"Premium Monthly Plan - sedan",scheduledDate:new Date(Date.now()+86400000).toISOString().slice(0,10),firstBooking:false}).discountAmount;
  const totals=calculateCheckoutAmounts(1099,discount,false);
  assert.equal(payload.promo_code,"CLEAN20");assert.equal(payload.discount_amount,discount);assert.equal(payload.total_amount,totals.totalAmount);
+ assert.equal(payload.washer_commission_percent_snapshot,60);assert.equal(payload.supervisor_commission_percent_snapshot,15);
 });
 
 test("missing checkout columns produce an actionable service error",async()=>{

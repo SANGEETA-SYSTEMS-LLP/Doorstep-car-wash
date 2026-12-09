@@ -3,6 +3,7 @@ import { getCoverage } from "../../services/coverage/coverageService.js";
 import { calculateOfferDiscount } from "../../services/customer/customerOfferService.js";
 import { calculateCheckoutAmounts } from "../../services/checkout/checkoutPricing.js";
 import { createHash } from "node:crypto";
+import { createMonthlyWashSchedule } from "../../../../shared/monthlySchedule.mjs";
 import { monthlyTiers, monthlyPrices, normalizeVehicleType as normalizePackageType, fields as packageFields, withCanonicalOneTimePrice } from "../packages/packageCatalog.js";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const bad=message=>Object.assign(new Error(message),{status:400});
@@ -20,7 +21,7 @@ export function validateSchedule(date,time,now=Date.now()) {
 }
 export async function createBooking(req,res,next) {
  try {
-  const {requestId,addressId,vehicleId,packageId,date,time,paymentMethod,promoCode}=req.body||{};
+  const {requestId,addressId,vehicleId,packageId,date,time,paymentMethod,promoCode,monthlyScheduleConfirmed}=req.body||{};
   if(!uuid.test(requestId||""))throw bad("This checkout request is invalid. Please refresh and try again.");
   if(!uuid.test(addressId||""))throw bad("Choose a service address before checkout.");
   if(!uuid.test(vehicleId||""))throw bad("Choose a vehicle before checkout.");
@@ -36,7 +37,7 @@ export async function createBooking(req,res,next) {
   const [address,vehicle]=results.map(r=>r.data);
   let pack, bookingPackageId=packageId;
   if(uuid.test(packageId)) {
-   const result=await db.from("service_packages").select("id,name,price,vehicle_type,is_active").eq("id",packageId).eq("is_active",true).single();
+   const result=await db.from("service_packages").select(packageFields).eq("id",packageId).eq("is_active",true).single();
    if(result.error||!result.data)throw bad("The selected service package is unavailable. Please choose it again.");
    pack=withCanonicalOneTimePrice(result.data);
   } else {
@@ -44,17 +45,21 @@ export async function createBooking(req,res,next) {
    if(!pack)throw bad("This monthly package is no longer available. Please select it again.");
    bookingPackageId=pack.catalogId;
   }
+  if (pack.plan_washes && monthlyScheduleConfirmed !== true) throw bad("Review and confirm every monthly wash date before payment.");
   const {data:existing,error:ee}=await db.from("bookings").select("*").eq("id",requestId).eq("customer_id",customer.id).maybeSingle();if(ee)throw ee;
-  if(existing){if(existing.address_id!==addressId||existing.vehicle_id!==vehicleId||existing.package_id!==bookingPackageId||existing.payment_method!==paymentMethod||existing.scheduled_date!==date||existing.scheduled_start_time.slice(0,5)!==time.slice(0,5)||(existing.promo_code||"")!==(typeof promoCode === "string" ? promoCode.trim().toUpperCase() : ""))throw bad("This booking request already exists with different details.");return res.json({booking:existing});}
+  if(existing){if(existing.address_id!==addressId||existing.vehicle_id!==vehicleId||existing.package_id!==bookingPackageId||existing.payment_method!==paymentMethod||existing.scheduled_date!==date||existing.scheduled_start_time.slice(0,5)!==time.slice(0,5)||(existing.promo_code||"")!==(typeof promoCode === "string" ? promoCode.trim().toUpperCase() : ""))throw bad("This booking request already exists with different details.");await persistMonthlySchedule(existing,pack,time);return res.json({booking:existing});}
   if(!sameVehicleCategory(pack.vehicle_type,vehicle.vehicle_type))throw bad("Choose a package for this vehicle type.");
   if (!/^\d{6}$/.test(String(address.postal_code || ""))) throw bad("Enter a valid six-digit PIN code for the service address.");
   const coverage = await getCoverage(address.latitude, address.longitude, address.postal_code);
   if (!coverage.available) throw bad(coverage.reason || `Service is not available for PIN code ${address.postal_code}. A supervisor and verified washer must serve the same PIN code.`);
-  const {data:packageRates,error:packageRatesError}=await db.from("service_packages")
-   .select("washer_commission_percent,supervisor_commission_percent").eq("id",bookingPackageId).single();
-  if(packageRatesError)throw packageRatesError;
+  // Commission policy is 60% washer, 15% supervisor, 25% company.
   const washerCommissionPercent=60;
   const supervisorCommissionPercent=15;
+  if (![washerCommissionPercent, supervisorCommissionPercent].every(Number.isFinite)
+      || washerCommissionPercent < 0 || supervisorCommissionPercent < 0
+      || washerCommissionPercent + supervisorCommissionPercent > 100) {
+   throw bad("Package partner commissions must be valid percentages totaling no more than 100%.");
+  }
   const price=Number(pack.price);if(!Number.isFinite(price)||price<=0)throw bad("Invalid package price.");
   let promoDiscount = 0;
   let normalizedPromoCode = null;
@@ -81,6 +86,7 @@ export async function createBooking(req,res,next) {
   if(normalizedPromoCode)bookingValues.promo_code=normalizedPromoCode;
   const {data,error}=await db.from("bookings").insert(bookingValues).select("*").single();
   if(error?.code==="23505")return res.status(409).json({message:normalizedPromoCode?"This offer was already redeemed on another booking.":"This request was already saved. Retry to retrieve it."});if(error)throw error;
+  await persistMonthlySchedule(data, pack, time);
   res.status(201).json({booking:data});
  }catch(error){
   if (["PGRST204", "42703"].includes(error.code)) {
@@ -92,6 +98,28 @@ export async function createBooking(req,res,next) {
    return next(Object.assign(new Error("Booking is temporarily unavailable because the database booking-status trigger needs repair. Please contact support."), {status:503}));
   }
   next(error);
+ }
+}
+
+async function persistMonthlySchedule(booking, pack, time) {
+ if (!pack.plan_washes) return;
+ const visits = createMonthlyWashSchedule(booking.scheduled_date, time, pack.plan_washes);
+ if (visits.length !== pack.plan_washes) throw new Error("Unable to create the monthly wash schedule.");
+ const { error } = await db.from("monthly_wash_schedules").upsert(
+  visits.map(visit => ({ ...visit, booking_id: booking.id, status: "pending_payment" })),
+  { onConflict: "booking_id,wash_number", ignoreDuplicates: true },
+ );
+ if (error) throw error;
+ const { data: priorNotifications, error: priorNotificationError } = await db.from("customer_notifications")
+  .select("id").eq("booking_id", booking.id).eq("event_type", "monthly_schedule_created").limit(1);
+ if (priorNotificationError) throw priorNotificationError;
+ if (!priorNotifications?.length) {
+  const { error: notificationError } = await db.from("customer_notifications").insert({
+   customer_id: booking.customer_id, booking_id: booking.id, booking_number: booking.booking_number,
+   event_type: "monthly_schedule_created", title: "Monthly wash schedule ready",
+   message: `Your ${visits.length} monthly washes have been scheduled at your selected time. We will confirm the visits after payment and share updates here.`,
+  });
+  if (notificationError) throw notificationError;
  }
 }
 
@@ -109,7 +137,12 @@ async function resolveMonthlyPlan(packageId, vehicleType) {
  if(tierIndex<0)return null;
  const {data:catalog,error}=await db.from("service_packages").select(packageFields).eq("service_id",serviceId).eq("is_active",true).order("price",{ascending:true});
  if(error)throw error;
- const template=(catalog||[]).find(item=>monthlyTiers.some(tier=>normalizePackageType(item.name||"").startsWith(normalizePackageType(tier.name))))||(catalog||[])[0];
+ // Legacy virtual monthly IDs originally persisted against the base wash
+ // package. Keep resolving them to that same FK so an in-flight booking retry
+ // remains idempotent now that monthly plans have their own catalog rows.
+ const template=(catalog||[]).find(item=>normalizePackageType(item.name||"")==="essential exterior wash")
+  ||(catalog||[]).find(item=>!monthlyTiers.some(tier=>normalizePackageType(item.name||"").startsWith(normalizePackageType(tier.name))))
+  ||(catalog||[])[0];
  if(!template)return null;
  const tier=monthlyTiers[tierIndex];
  return {id:packageId,catalogId:template.id,name:`${tier.name} - ${category}`,price:prices[tierIndex],vehicle_type:vehicleType,plan_washes:tier.washes};

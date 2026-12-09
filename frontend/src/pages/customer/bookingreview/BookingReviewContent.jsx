@@ -5,6 +5,10 @@ import PriceSummary from "./PriceSummary";
 function BookingReviewContent({
   booking,
   showOffers,
+  monthlySchedule = [],
+  scheduleConfirmed = false,
+  scheduleError = "",
+  onScheduleConfirmed = () => {},
   servicePrice,
   discount,
   offerDiscount,
@@ -90,6 +94,12 @@ function BookingReviewContent({
               icon={<CalendarDays />}
               title="Schedule"
             >
+              {monthlySchedule.length > 0 ? <>
+                <p className="mb-3 text-sm text-slate-600">Your {monthlySchedule.length} monthly washes are planned at {booking.schedule?.time}. Please confirm these dates.</p>
+                <ol className="grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{monthlySchedule.map(visit => <li key={visit.wash_number} className="rounded-lg bg-slate-50 px-3 py-2 text-sm"><span className="font-semibold">Wash {visit.wash_number}:</span> {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(`${visit.scheduled_date}T12:00:00+05:30`))} · {booking.schedule?.time}</li>)}</ol>
+                <label id="monthly-schedule-confirm" tabIndex={-1} className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-green-100 bg-green-50 p-3 text-sm text-green-950"><input type="checkbox" checked={scheduleConfirmed} onChange={event => onScheduleConfirmed(event.target.checked)} className="mt-1 h-4 w-4 accent-green-800"/><span>I have reviewed and confirm all monthly wash dates and times above.</span></label>
+                {scheduleError && <p role="alert" className="mt-2 text-sm text-red-700">{scheduleError}</p>}
+              </> : <>
               <div className="flex flex-wrap gap-5">
                 <p className="flex items-center gap-2 font-semibold">
                   <CalendarDays
@@ -109,6 +119,7 @@ function BookingReviewContent({
                   {booking.schedule?.time || "Time not selected"}
                 </p>
               </div>
+              </>}
             </ReviewCard>
 
             {showOffers && <ReviewCard icon={<Tag />} title="Offer code">

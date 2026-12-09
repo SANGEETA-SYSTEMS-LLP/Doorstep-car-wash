@@ -22,6 +22,16 @@ export async function getActiveJobs(req, res) {
 
     if (error) throw error;
 
+    const bookingIds = (data || []).map(job => job.id);
+    if (bookingIds.length) {
+      const { data: monthlyParents, error: monthlyError } = await supabaseAdmin.from("monthly_wash_schedules")
+        .select("booking_id").in("booking_id", bookingIds);
+      if (monthlyError) throw monthlyError;
+      const monthlyBookingIds = new Set((monthlyParents || []).map(row => row.booking_id));
+      const operationalJobs = (data || []).filter(job => !monthlyBookingIds.has(job.id));
+      return res.json({ success: true, jobs: await enrichSupervisorBookings(req.profile?.role === "supervisor" ? operationalJobs.filter(job => isWithinSupervisorArea(job, req.supervisorArea)) : operationalJobs) });
+    }
+
     return res.json({
       success: true,
       jobs: await enrichSupervisorBookings(req.profile?.role === "supervisor" ? (data || []).filter(job => isWithinSupervisorArea(job, req.supervisorArea)) : (data || [])),

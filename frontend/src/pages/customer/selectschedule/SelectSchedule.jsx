@@ -5,7 +5,7 @@ import { scheduleDates, times, canSelectSlot } from "./data";
 import SelectScheduleContent from "./SelectScheduleContent";
 
 export default function SelectSchedule() {
-  const { booking, updateSchedule } = useBooking();
+  const { booking, updateSchedule, updateBooking } = useBooking();
   const navigate = useNavigate();
   const [now, setNow] = useState(Date.now);
   const [selectedDate, setSelectedDate] = useState(() => booking.schedule?.date?.iso || scheduleDates()[0].iso);
@@ -26,6 +26,7 @@ export default function SelectSchedule() {
     const current = Date.now();
     if (!canSelectSlot(selectedDate, selectedTime, current)) { setNow(current); setError("Please choose a future date and time. This slot may have just passed."); return; }
     updateSchedule({ date: scheduleDates(current).find(day => day.iso === selectedDate), time: selectedTime });
+    updateBooking({ monthlyScheduleConfirmed: false });
     navigate("/customer/booking-review");
   }
   return <SelectScheduleContent {...{ navigate, dates, slots, selectedDate, selectedTime, handleContinue, valid, error }} setSelectedDate={changeDate} setSelectedTime={changeTime} />;

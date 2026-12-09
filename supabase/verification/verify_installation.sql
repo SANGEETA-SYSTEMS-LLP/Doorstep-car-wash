@@ -25,6 +25,13 @@ BEGIN
  IF has_table_privilege('authenticated','public.profiles','UPDATE') THEN RAISE EXCEPTION 'Unsafe browser profile update grant'; END IF;
  IF has_table_privilege('authenticated','public.bookings','INSERT') THEN RAISE EXCEPTION 'Unsafe browser booking insert grant'; END IF;
  IF has_table_privilege('authenticated','public.payments','UPDATE') THEN RAISE EXCEPTION 'Unsafe browser payment update grant'; END IF;
+ IF NOT has_table_privilege('service_role','public.payments','INSERT') THEN RAISE EXCEPTION 'Missing service_role INSERT on payments required by payment reservation'; END IF;
+ IF NOT has_column_privilege('service_role','public.payments','provider_order_id','UPDATE') THEN RAISE EXCEPTION 'Missing service_role provider_order_id UPDATE grant required by payment checkout'; END IF;
+ IF NOT has_column_privilege('service_role','public.payments','status','UPDATE') OR NOT has_column_privilege('service_role','public.payments','updated_at','UPDATE') THEN RAISE EXCEPTION 'Missing service_role payment reservation UPDATE grants'; END IF;
+ IF NOT has_function_privilege('service_role','public.reserve_razorpay_payment_order(uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'Missing service_role EXECUTE on payment reservation RPC'; END IF;
+ IF NOT has_table_privilege('service_role','public.customer_notifications','SELECT') THEN RAISE EXCEPTION 'Missing service_role SELECT on customer_notifications'; END IF;
+ IF NOT has_column_privilege('service_role','public.customer_notifications','read_at','UPDATE') THEN RAISE EXCEPTION 'Missing service_role read_at UPDATE on customer_notifications'; END IF;
+ IF NOT has_table_privilege('service_role','public.customers','SELECT') THEN RAISE EXCEPTION 'Missing service_role SELECT on customers required by customer notification lookup'; END IF;
  IF pg_get_function_result('public.accept_booking_assignment(uuid)'::regprocedure) <> 'jsonb' THEN RAISE EXCEPTION 'Incorrect assignment RPC return type'; END IF;
  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='auth.users'::regclass AND tgname='on_auth_user_created') THEN RAISE EXCEPTION 'Duplicate legacy auth trigger remains'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='auth.users'::regclass AND tgname='create_profile_for_new_auth_user' AND tgenabled <> 'D') THEN RAISE EXCEPTION 'Signup provisioning trigger missing'; END IF;

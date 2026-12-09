@@ -2,7 +2,7 @@ import { apiRequest } from "../core/api";
 
 export function createReview(
   bookingId,
-  { rating, comment }
+  { rating, comment, monthlyScheduleId = null }
 ) {
   return apiRequest(
     `/reviews/bookings/${bookingId}`,
@@ -11,18 +11,21 @@ export function createReview(
       body: JSON.stringify({
         rating,
         comment,
+        monthlyScheduleId,
       }),
     }
   );
 }
 
 export function skipReview(
-  bookingId
+  bookingId,
+  monthlyScheduleId = null
 ) {
   return apiRequest(
     `/reviews/bookings/${bookingId}/skip`,
     {
       method: "POST",
+      body: JSON.stringify({ monthlyScheduleId }),
     }
   );
 }

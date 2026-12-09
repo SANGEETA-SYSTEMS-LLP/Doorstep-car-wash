@@ -4,14 +4,14 @@ import {
 
 async function createSupervisorEarning({ bookingId, washerId, gross, percentage, platformFee, gstAmount, supervisorAmount, supervisorCommissionBase }) {
   const { data: booking, error: bookingError } = await supabaseAdmin.from("bookings")
-    .select("payment_hold_at,status,customer_confirmed_at")
+    .select("payment_hold_at,status,customer_confirmed_at,service_validated_at")
     .eq("id", bookingId).maybeSingle();
   if (bookingError) throw bookingError;
-  if (!booking || booking.payment_hold_at || booking.status === "disputed" || !booking.customer_confirmed_at) return null;
+  if (!booking || booking.payment_hold_at || booking.status === "disputed" || !booking.customer_confirmed_at || !booking.service_validated_at) return null;
   const { data: existing, error: existingError } = await supabaseAdmin.from("supervisor_earnings")
     .select("id,status").eq("booking_id", bookingId).maybeSingle();
   if (existingError) throw existingError;
-  if (existing?.status !== "held") return existing;
+  if (existing && existing.status !== "held") return existing;
   if (existing) {
     const { data: washer, error: washerError } = await supabaseAdmin
       .from("washers").select("id,supervisor_id").eq("id", washerId).maybeSingle();
@@ -123,8 +123,8 @@ export async function createWasherEarning(
       ? booking.package[0]
       : booking.package;
 
-  const washerPercentage = 60;
-  const supervisorPercentage = 15;
+  const washerPercentage = Number(booking.washer_commission_percent_snapshot ?? packageData?.washer_commission_percent ?? 60);
+  const supervisorPercentage = Number(booking.supervisor_commission_percent_snapshot ?? packageData?.supervisor_commission_percent ?? 15);
 
   if (
     !Number.isFinite(washerPercentage) || washerPercentage < 0 || washerPercentage > 100 ||
@@ -146,14 +146,9 @@ export async function createWasherEarning(
 
   const washerAmount = Number((gross * (washerPercentage / 100)).toFixed(2));
   const supervisorAmount = Number((gross * (supervisorPercentage / 100)).toFixed(2));
-  const supervisorCommissionBase = Number((gross - washerAmount).toFixed(2));
+  const supervisorCommissionBase = gross;
 
-  const commission =
-    Number(
-      (
-        gross - washerAmount - supervisorAmount
-      ).toFixed(2)
-    );
+  const commission = Number((gross * Math.max(0, 100 - washerPercentage - supervisorPercentage) / 100).toFixed(2));
 
   const earningAmounts = {
     washer_id:

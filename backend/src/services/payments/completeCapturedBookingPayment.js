@@ -69,14 +69,38 @@ export async function completeCapturedBookingPayment(payment, captured) {
   // Payment and booking are already committed. Retryable downstream work must
   // not turn a captured payment into a failed response to the customer.
   try {
-    await assignWasherToBooking(completion.booking_id);
+    const { error: scheduleError } = await supabaseAdmin.from("monthly_wash_schedules")
+      .update({ status: "pending_assignment", updated_at: new Date().toISOString() })
+      .eq("booking_id", completion.booking_id).eq("status", "pending_payment");
+    if (scheduleError) throw scheduleError;
+    const { data: scheduleRows, error: lookupError } = await supabaseAdmin.from("monthly_wash_schedules")
+      .select("id").eq("booking_id", completion.booking_id).limit(1);
+    if (lookupError) throw lookupError;
+    if (scheduleRows?.length) {
+      const { data: parentBooking, error: parentError } = await supabaseAdmin.from("bookings")
+        .select("customer_id,booking_number").eq("id", completion.booking_id).single();
+      if (parentError) throw parentError;
+      const { data: priorNotifications, error: priorNotificationError } = await supabaseAdmin.from("customer_notifications")
+        .select("id").eq("booking_id", completion.booking_id).eq("event_type", "monthly_schedule_confirmed").limit(1);
+      if (priorNotificationError) throw priorNotificationError;
+      if (!priorNotifications?.length) {
+       const { error: notificationError } = await supabaseAdmin.from("customer_notifications").insert({
+        customer_id: parentBooking.customer_id, booking_id: completion.booking_id,
+        booking_number: parentBooking.booking_number, event_type: "monthly_schedule_confirmed",
+        title: "Monthly wash schedule confirmed",
+        message: `Payment is confirmed. Your monthly wash visits are scheduled; the Area Supervisor will assign a washer to each visit.`,
+       });
+       if (notificationError) throw notificationError;
+      }
+    }
+    if (!scheduleRows?.length) await assignWasherToBooking(completion.booking_id);
     const { data: booking, error: bookingError } = await supabaseAdmin.from("bookings")
       .select("id,status,assigned_washer_id")
       .eq("id", completion.booking_id)
       .maybeSingle();
     if (bookingError) throw bookingError;
     if (!booking) throw new Error("Booking not found after payment completion.");
-    if (booking.assigned_washer_id) await createWasherEarning(booking.id);
+    if (booking.assigned_washer_id && !scheduleRows?.length) await createWasherEarning(booking.id);
     return { ...completion, status: booking.status, booking };
   } catch (postPaymentError) {
     console.error("Post-payment booking work needs reconciliation:", {

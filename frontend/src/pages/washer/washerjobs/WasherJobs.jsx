@@ -5,6 +5,7 @@ import WasherBookingCard from "../../../components/washer/WasherBookingCard";
 import { isActiveWasherJob, isCompletedWasherJob, getWasherJob, toActiveJob } from "../../../services/washer/washerWorkspaceService";
 import { acceptAssignment, rejectAssignment } from "../../../services/booking/assignmentService";
 import { useWasher } from "../../../context/WasherContext";
+import MonthlyWashWorkflowCard from "../../../components/washer/MonthlyWashWorkflowCard";
 
 const filters = [
   { label: "All jobs", key: "All", icon: BriefcaseBusiness },
@@ -22,15 +23,20 @@ export default function WasherJobs() {
   const [actionError, setActionError] = useState("");
   const allJobs = (data?.jobs || []).filter(Boolean);
   const assignments = (data?.assignments || []).filter(offer => offer?.booking);
+  const monthlyVisits = (data?.monthlyVisits || []).filter(visit => visit?.booking);
   const requestJobs = assignments.map(offer => ({ ...offer.booking, assignment: offer }));
   const jobs = filter === "Requests" ? requestJobs : filter === "All"
     ? [...requestJobs, ...allJobs]
     : allJobs.filter(job => filter === "Active" ? isActiveWasherJob(job) : isCompletedWasherJob(job));
+  const visibleMonthlyVisits = filter === "All" ? monthlyVisits
+    : filter === "Requests" ? monthlyVisits.filter(visit => visit.status === "assigned")
+      : filter === "Active" ? monthlyVisits.filter(visit => !["assigned", "completed"].includes(visit.status))
+        : filter === "Completed" ? monthlyVisits.filter(visit => visit.status === "completed") : [];
   const counts = {
-    All: allJobs.length + assignments.length,
-    Requests: assignments.length,
-    Active: allJobs.filter(isActiveWasherJob).length,
-    Completed: allJobs.filter(isCompletedWasherJob).length,
+    All: allJobs.length + assignments.length + monthlyVisits.length,
+    Requests: assignments.length + monthlyVisits.filter(visit => visit.status === "assigned").length,
+    Active: allJobs.filter(isActiveWasherJob).length + monthlyVisits.filter(visit => !["assigned", "completed"].includes(visit.status)).length,
+    Completed: allJobs.filter(isCompletedWasherJob).length + monthlyVisits.filter(visit => visit.status === "completed").length,
   };
 
   async function respond(offer, accepted) {
@@ -86,22 +92,23 @@ export default function WasherJobs() {
       <button type="button" onClick={refresh} className="mt-3 font-semibold underline">Try again</button>
     </div>}
 
-    {loading && !allJobs.length && <div role="status" className="grid gap-5 md:grid-cols-2">
+    {loading && !allJobs.length && !monthlyVisits.length && <div role="status" className="grid gap-5 md:grid-cols-2">
       <span className="sr-only">Loading jobs</span>
       {[0, 1].map(item => <div key={item} className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />)}
     </div>}
 
-    {!loading && !error && jobs.length > 0 && <div className="grid items-start gap-5 xl:grid-cols-2">
+    {!loading && !error && (jobs.length > 0 || visibleMonthlyVisits.length > 0) && <div className="grid items-start gap-5 xl:grid-cols-2">
       {jobs.map(booking => {
         const assignment = booking.assignment;
         return <WasherBookingCard key={booking.id} booking={booking} assignment={assignment} busy={busy === assignment?.id} onAccept={assignment ? () => respond(assignment, true) : undefined} onReject={assignment ? () => respond(assignment, false) : undefined} />;
       })}
+      {visibleMonthlyVisits.map(visit => <MonthlyWashWorkflowCard key={`monthly-${visit.id}`} visit={visit} onUpdated={refresh} />)}
     </div>}
 
-    {!loading && !error && !jobs.length && <section className="rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+    {!loading && !error && !jobs.length && !visibleMonthlyVisits.length && <section className="rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
       <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-green-50 text-green-700"><BriefcaseBusiness size={24} /></span>
-      <h2 className="mt-4 text-lg font-bold text-slate-900">{allJobs.length || assignments.length ? `No ${filter === "Requests" ? "new requests" : filter.toLowerCase()} jobs` : "No assigned jobs yet"}</h2>
-      <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">{allJobs.length || assignments.length ? "Try another filter to see more of your work." : "New requests and accepted bookings will appear here when they’re available."}</p>
+      <h2 className="mt-4 text-lg font-bold text-slate-900">{allJobs.length || assignments.length || monthlyVisits.length ? `No ${filter === "Requests" ? "new requests" : filter.toLowerCase()} jobs` : "No assigned jobs yet"}</h2>
+      <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">{allJobs.length || assignments.length || monthlyVisits.length ? "Try another filter to see more of your work." : "New requests and accepted bookings will appear here when they’re available."}</p>
     </section>}
   </main>;
 }

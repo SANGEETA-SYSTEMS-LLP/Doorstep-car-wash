@@ -35,7 +35,7 @@ export async function reconcilePaymentCompletedBookings() {
     ])
     .not("assigned_washer_id", "is", null)
     .order("updated_at", { ascending: false })
-    .limit(25);
+    .limit(1000);
   if (assignedError) throw assignedError;
   const assignedIds = (assignedBookings || []).map(booking => booking.id);
   for (const id of assignedIds) {

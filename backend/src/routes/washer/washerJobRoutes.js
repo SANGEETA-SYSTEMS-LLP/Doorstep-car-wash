@@ -1,4 +1,5 @@
 import { getWorkspace, getJob, setAvailability } from "../../controllers/washer/washerWorkspaceController.js";
+import { acceptMonthlyWash, declineMonthlyWash, startMonthlyWashJourney, arriveAtMonthlyWash, startMonthlyWashService, markMonthlyWashingComplete, completeMonthlyWashWorkflow, uploadMonthlyWashPhotos } from "../../controllers/washer/monthlyWashWorkflowController.js";
 import express from "express";
 
 import {
@@ -37,6 +38,14 @@ router.use(
 router.get("/workspace", getWorkspace);
 router.get("/bookings/:bookingId/details", getJob);
 router.patch("/availability", setAvailability);
+router.post("/monthly-schedules/:scheduleId/accept", acceptMonthlyWash);
+router.post("/monthly-schedules/:scheduleId/decline", declineMonthlyWash);
+router.post("/monthly-schedules/:scheduleId/start-journey", startMonthlyWashJourney);
+router.post("/monthly-schedules/:scheduleId/arrived", arriveAtMonthlyWash);
+router.post("/monthly-schedules/:scheduleId/photos", uploadServicePhotos, validateServicePhotoSignatures, uploadMonthlyWashPhotos);
+router.post("/monthly-schedules/:scheduleId/start-service", startMonthlyWashService);
+router.post("/monthly-schedules/:scheduleId/washing-complete", markMonthlyWashingComplete);
+router.post("/monthly-schedules/:scheduleId/complete", completeMonthlyWashWorkflow);
 
 router.post(
   "/bookings/:bookingId/start-journey",

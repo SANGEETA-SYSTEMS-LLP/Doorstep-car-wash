@@ -8,6 +8,9 @@ import FindingWasherMap from "./FindingWasherMap";
 import FindingWasherStatus from "./FindingWasherStatus";
 import FindingWasherHeader from "./FindingWasherHeader";
 
+const inProgressMonthlyStatuses = new Set(["assigned", "accepted", "washer_on_the_way", "arrived", "service_started", "washing_complete"]);
+const pendingMonthlyStatuses = new Set(["pending_payment", "pending_assignment"]);
+
 function FindingWasher() {
   const { booking, setWasher, updateStatus } = useBooking();
   const navigate = useNavigate();
@@ -15,7 +18,15 @@ function FindingWasher() {
   const [databaseBooking, setDatabaseBooking] = useState(null);
   const [error, setError] = useState("");
 
-  const washerFound = databaseBooking?.status === "washer_assigned";
+  const monthlyVisits = databaseBooking?.monthly_schedule || [];
+  const orderedMonthlyVisits = [...monthlyVisits].sort((first, second) => `${first.scheduled_date}T${first.scheduled_start_time}`.localeCompare(`${second.scheduled_date}T${second.scheduled_start_time}`));
+  const currentMonthlyVisit = orderedMonthlyVisits.find(visit => inProgressMonthlyStatuses.has(visit.status))
+    || orderedMonthlyVisits.find(visit => pendingMonthlyStatuses.has(visit.status))
+    || orderedMonthlyVisits[orderedMonthlyVisits.length - 1]
+    || null;
+  const isMonthlyBooking = monthlyVisits.length > 0;
+  const washerFound = databaseBooking?.status === "washer_assigned"
+    || Boolean(currentMonthlyVisit?.assigned_washer_id && currentMonthlyVisit.status !== "cancelled");
 
 
   useEffect(() => {
@@ -62,7 +73,7 @@ function FindingWasher() {
         const data = await getBookingById(bookingId);
         if (!cancelled && version === revision) {
           setDatabaseBooking(data);
-          if (data?.status === "washer_assigned") {
+          if (!data?.monthly_schedule?.length && data?.status === "washer_assigned") {
             await loadAssignedWasher(data);
           }
         }
@@ -89,13 +100,14 @@ function FindingWasher() {
           if (cancelled) return;
           revision += 1;
           const updated = payload.new;
-          setDatabaseBooking(updated);
           setError("");
           updateStatus(updated.status);
-
-          if (updated.status === "washer_assigned") {
-            await loadAssignedWasher(updated);
+          if (booking.package?.billingPeriod === "monthly" || booking.package?.washCount) {
+            await loadBooking();
+            return;
           }
+          setDatabaseBooking(updated);
+          if (updated.status === "washer_assigned") await loadAssignedWasher(updated);
         }
       )
       .subscribe();
@@ -105,7 +117,7 @@ function FindingWasher() {
       clearInterval(timer);
       supabase.removeChannel(channel);
     };
-  }, [booking.databaseBookingId, navigate, setWasher, updateStatus]);
+  }, [booking.databaseBookingId, booking.package?.billingPeriod, booking.package?.washCount, navigate, setWasher, updateStatus]);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -126,7 +138,7 @@ function FindingWasher() {
 
           {/* STATUS */}
 
-          <FindingWasherStatus booking={booking} databaseBooking={databaseBooking} navigate={navigate} washerFound={washerFound} />
+          <FindingWasherStatus booking={booking} databaseBooking={databaseBooking} navigate={navigate} washerFound={washerFound} monthlyVisit={isMonthlyBooking ? currentMonthlyVisit : null} />
         </div>
       </main>
     </div>

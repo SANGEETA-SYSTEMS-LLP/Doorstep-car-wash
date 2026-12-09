@@ -55,6 +55,10 @@ export async function cancelCustomerBooking(req, res, next) {
     }
 
     const refundAmount = Number(cancellation.refund_amount_paise || 0) / 100;
+    const { error: scheduleCancelError } = await db.from("monthly_wash_schedules")
+      .update({ status: "cancelled", updated_at: new Date().toISOString() })
+      .eq("booking_id", req.params.bookingId).in("status", ["pending_payment", "pending_assignment", "assigned", "accepted", "washer_on_the_way", "arrived", "service_started", "washing_complete"]);
+    if (scheduleCancelError) throw scheduleCancelError;
     const platformFeeRetained = Number(cancellation.platform_fee_paise || 0) / 100;
     const latePaymentWatch = cancellation.provider_status === "awaiting_payment";
     if (cancellation.status === "refund_pending" && cancellation.payment_id) {

@@ -40,6 +40,7 @@ const statRoutes = {
 
 const shortcuts = [
   { title: "Bookings", description: "Review customer requests and service progress.", path: "bookings", icon: ClipboardList, tone: "green" },
+  { title: "Monthly wash schedules", description: "Review every scheduled wash included in monthly plans.", path: "monthly-wash-schedules", icon: ClipboardList, tone: "green" },
   { title: "Live operations", description: "See active service locations and washer activity.", path: "operations", icon: MapPinned, tone: "green" },
   { title: "Customer support", description: "Pick up open tickets and follow up on issues.", path: "support", icon: LifeBuoy, tone: "green" },
   { title: "Packages and pricing", description: "Maintain the services customers can book.", path: "packages", icon: Package, tone: "amber" },

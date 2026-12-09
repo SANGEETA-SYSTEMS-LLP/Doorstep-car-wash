@@ -1,4 +1,4 @@
-export const fields = "id,name,description,vehicle_type,price,duration_minutes,service_id,is_active";
+export const fields = "id,name,description,vehicle_type,price,duration_minutes,service_id,is_active,plan_washes";
 export const failure = (message, status = 400) => Object.assign(new Error(message), { status });
 export const normalizeVehicleType = value => value.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
 export function vehicleTypeCandidates(value) {

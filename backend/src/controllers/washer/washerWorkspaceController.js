@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "../../config/supabase.js";
-import { washerWorkspace, washerBooking, washerForUser, activeJobStatuses } from "../../services/washer/washerWorkspaceService.js";
+import { washerWorkspace, washerBooking, activeJobStatuses } from "../../services/washer/washerWorkspaceService.js";
 export async function getWorkspace(req, res) {
   try { return res.json({ success: true, ...await washerWorkspace(req.user.id) }); }
   catch (error) { console.error("Washer workspace:", error); return res.status(error.status || 500).json({ message: error.status ? error.message : "Unable to load washer jobs." }); }
@@ -9,6 +9,7 @@ export async function getJob(req, res) {
   try { return res.json({ success: true, booking: await washerBooking(req.user.id, req.params.bookingId) }); }
   catch (error) { console.error("Washer job:", error); return res.status(error.status || 500).json({ message: error.status ? error.message : "Unable to load job details." }); }
 }
+
 export async function setAvailability(req, res) {
   if (typeof req.body?.online !== "boolean") return res.status(400).json({ message: "Online status must be true or false." });
   try {
