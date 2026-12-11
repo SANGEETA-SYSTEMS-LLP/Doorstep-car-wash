@@ -42,6 +42,16 @@ function configuredFrontendOrigins() {
     .map((value) => value.trim())
     .filter(Boolean);
 
+  // The frontend and API share the canonical production host. Keep it trusted
+  // even if FRONTEND_URL was not copied into the backend deployment settings.
+  if (process.env.NODE_ENV === "production") {
+    configured.push("https://www.washcar.shop");
+  }
+
+  // Capacitor Android serves the packaged app from this WebView origin.
+  // Keep it alongside the configured website origins for API requests.
+  configured.push("https://localhost");
+
   // Vercel provides the deployment hostname at runtime. FRONTEND_URL can add
   // custom domains when the deployment uses one.
   if (process.env.VERCEL_URL) {
@@ -51,7 +61,7 @@ function configuredFrontendOrigins() {
   // Local development remains convenient, while production only trusts explicitly
   // configured origins. Never interpret an absent setting as "allow every site".
   if (process.env.NODE_ENV !== "production") {
-    configured.push("http://localhost:5173", "http://127.0.0.1:5173");
+    configured.push("http://localhost", "http://localhost:5173", "http://127.0.0.1:5173");
   }
 
   return new Set(configured.map((value) => {
@@ -70,9 +80,6 @@ function configuredFrontendOrigins() {
 }
 
 const allowedFrontendOrigins = configuredFrontendOrigins();
-if (process.env.NODE_ENV === "production" && allowedFrontendOrigins.size === 0) {
-  throw new Error("Set FRONTEND_URL to the trusted production frontend origin before starting the API.");
-}
 
 app.disable("x-powered-by");
 app.use(requestLogger);
@@ -101,8 +108,10 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: "same-site" },
 }));
 
-app.use(
-  cors({
+const corsOptions = {
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "Accept", "X-Requested-With"],
+    optionsSuccessStatus: 204,
     origin(origin, callback) {
       if (!origin) return callback(null, false);
       let normalized;
@@ -113,8 +122,10 @@ app.use(
       } catch { return callback(null, false); }
       return callback(null, allowedFrontendOrigins.has(normalized));
     },
-  })
-);
+  };
+app.use(cors(corsOptions));
+// Answer preflight requests before API throttling and all route middleware.
+app.options("/api/*path", cors(corsOptions));
 
 app.use("/api", apiRateLimit);
 // API responses contain live account and booking state. Avoid ETag based 304
