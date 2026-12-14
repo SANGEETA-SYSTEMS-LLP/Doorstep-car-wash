@@ -1,1 +1,0 @@
-import{t as e}from"./apiClient-CU3sF9vM.js";import"./api-_DSzejjv.js";function t(t){return e(`/customer/bookings/${t}/service-photos`)}export{t};
