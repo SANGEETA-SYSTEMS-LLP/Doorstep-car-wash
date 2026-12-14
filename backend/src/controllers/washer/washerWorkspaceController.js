@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "../../config/supabase.js";
-import { washerWorkspace, washerBooking, activeJobStatuses } from "../../services/washer/washerWorkspaceService.js";
+import { washerForUser, washerWorkspace, washerBooking, activeJobStatuses } from "../../services/washer/washerWorkspaceService.js";
 export async function getWorkspace(req, res) {
   try { return res.json({ success: true, ...await washerWorkspace(req.user.id) }); }
   catch (error) { console.error("Washer workspace:", error); return res.status(error.status || 500).json({ message: error.status ? error.message : "Unable to load washer jobs." }); }
