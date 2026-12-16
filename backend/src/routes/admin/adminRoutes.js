@@ -1,11 +1,11 @@
 import express from "express";
 import { requireAuth } from "../../middleware/authMiddleware.js";
-import { allowRoles, restrictSuperAdminToPrimaryEmail } from "../../middleware/roleMiddleware.js";
+import { allowRoles, requireAdmin, restrictSuperAdminToPrimaryEmail } from "../../middleware/roleMiddleware.js";
 import { deletePackage, getAdminDashboard, listResource, saveResource } from "../../controllers/admin/adminController.js";
 import { adminMutationRateLimit } from "../../middleware/rateLimitMiddleware.js";
 import { releaseServiceDispute, setBookingPaymentHold } from "../../controllers/admin/serviceDisputeController.js";
 const router = express.Router();
-router.use(requireAuth, allowRoles("sub_admin", "super_admin"), restrictSuperAdminToPrimaryEmail);
+router.use(requireAuth, requireAdmin, restrictSuperAdminToPrimaryEmail);
 router.get("/dashboard", getAdminDashboard);
 router.post("/service-disputes/:disputeId/release", allowRoles("super_admin"), adminMutationRateLimit, releaseServiceDispute);
 router.post("/bookings/:bookingId/payment-hold", allowRoles("super_admin"), adminMutationRateLimit, setBookingPaymentHold);
